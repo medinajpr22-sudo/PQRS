@@ -142,6 +142,8 @@ export type PqrsFilterValues = {
     overdue: boolean;
     from: string;
     to: string;
+    /** Solo abiertas (radicadas o en trámite). */
+    open?: boolean;
 };
 
 /** PQRS eliminada por un super administrador (registro). */

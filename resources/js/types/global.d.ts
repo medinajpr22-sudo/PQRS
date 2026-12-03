@@ -18,6 +18,14 @@ declare module '@inertiajs/core' {
             context: 'central' | 'tenant';
             /** PQRS abiertas asignadas al usuario (solo en el panel de una empresa). */
             myOpenPqrs: number | null;
+            /** Las más urgentes de esas PQRS, para el menú de la campana. */
+            myOpenPqrsList: Array<{
+                radicado: string;
+                subject: string;
+                requester_name: string;
+                due_at: string | null;
+                overdue: boolean;
+            }> | null;
             [key: string]: unknown;
         };
     }

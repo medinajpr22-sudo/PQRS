@@ -51,3 +51,6 @@ yarn-error.log
 !/resources/fonts/LEEME.md
 # Paquetes de despliegue
 /dist-deploy
+
+# Docker
+.env.docker

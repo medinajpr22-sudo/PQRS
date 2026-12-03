@@ -54,10 +54,43 @@ class HandleInertiaRequests extends Middleware
             // centrales reciben su propio prop «tenant» con la empresa editada.)
             'context' => $tenant instanceof Tenant ? 'tenant' : 'central',
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            // Campana del panel de la empresa: PQRS abiertas asignadas a mí.
-            'myOpenPqrs' => fn () => $tenant instanceof Tenant && $request->user()
-                ? Pqrs::open()->where('assigned_to', $request->user()->id)->count()
-                : null,
+            // Campana del panel de la empresa: PQRS abiertas asignadas a mí
+            // (solo las de sedes que puedo ver, igual que la lista).
+            'myOpenPqrs' => fn () => $this->myOpenPqrsQuery($request)?->count(),
+            // Las más urgentes, para el menú de la campana.
+            'myOpenPqrsList' => fn () => $this->myOpenPqrsQuery($request)
+                ?->orderByRaw('due_at is null')
+                ->orderBy('due_at')
+                ->latest('id')
+                ->limit(6)
+                ->get(['id', 'radicado', 'subject', 'requester_name', 'status', 'due_at'])
+                ->map(fn (Pqrs $p) => [
+                    'radicado' => $p->radicado,
+                    'subject' => $p->subject,
+                    'requester_name' => $p->requester_name,
+                    'due_at' => $p->due_at?->toIso8601String(),
+                    'overdue' => $p->isOverdue(),
+                ])
+                ->values(),
         ];
+    }
+
+    /**
+     * PQRS abiertas asignadas al usuario actual, dentro de una empresa.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<Pqrs>|null
+     */
+    private function myOpenPqrsQuery(Request $request): ?\Illuminate\Database\Eloquent\Builder
+    {
+        $user = $request->user();
+
+        if (! tenant() instanceof Tenant || ! $user || ! method_exists($user, 'accessibleSedeIds')) {
+            return null;
+        }
+
+        return Pqrs::query()
+            ->visibleTo($user)
+            ->open()
+            ->where('assigned_to', $user->id);
     }
 }

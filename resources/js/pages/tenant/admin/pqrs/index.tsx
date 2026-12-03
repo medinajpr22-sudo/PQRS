@@ -240,6 +240,16 @@ export default function PqrsIndex({
                                 />
                                 <Label htmlFor="overdue">Solo vencidas</Label>
                             </div>
+                            <div className="flex items-center gap-2">
+                                <Checkbox
+                                    id="open"
+                                    checked={!!filters.open}
+                                    onCheckedChange={(v) =>
+                                        apply({ open: v === true })
+                                    }
+                                />
+                                <Label htmlFor="open">Solo abiertas</Label>
+                            </div>
                             {hasFilters && (
                                 <Button
                                     variant="ghost"

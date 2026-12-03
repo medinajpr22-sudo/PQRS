@@ -30,6 +30,10 @@ export function filtersToQuery(
         query.overdue = 1;
     }
 
+    if (filters.open) {
+        query.open = 1;
+    }
+
     return query;
 }
 

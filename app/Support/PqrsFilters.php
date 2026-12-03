@@ -32,6 +32,8 @@ final readonly class PqrsFilters
         /** Radicadas desde / hasta (Y-m-d, ambos días incluidos). */
         public string $from = '',
         public string $to = '',
+        /** Solo las abiertas (radicadas o en trámite). */
+        public bool $open = false,
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -49,6 +51,7 @@ final readonly class PqrsFilters
             overdue: $request->boolean('overdue'),
             from: self::date($text('from')) !== null ? $text('from') : '',
             to: self::date($text('to')) !== null ? $text('to') : '',
+            open: $request->boolean('open'),
         );
     }
 
@@ -78,6 +81,7 @@ final readonly class PqrsFilters
             ->when($this->status !== '', fn ($q) => $q->where('status', $this->status))
             ->when($this->type !== '', fn ($q) => $q->where('type', $this->type))
             ->when($this->overdue, fn ($q) => $q->overdue())
+            ->when($this->open, fn ($q) => $q->open())
             ->when($from !== null, fn ($q) => $q->where('created_at', '>=', $from?->startOfDay()))
             ->when($to !== null, fn ($q) => $q->where('created_at', '<=', $to?->endOfDay()));
     }
@@ -87,11 +91,11 @@ final readonly class PqrsFilters
      */
     public function withoutSede(): self
     {
-        return new self($this->search, $this->status, $this->type, '', $this->assigned, $this->overdue, $this->from, $this->to);
+        return new self($this->search, $this->status, $this->type, '', $this->assigned, $this->overdue, $this->from, $this->to, $this->open);
     }
 
     /**
-     * @return array{search: string, status: string, type: string, sede: string, assigned: string, overdue: bool, from: string, to: string}
+     * @return array{search: string, status: string, type: string, sede: string, assigned: string, overdue: bool, from: string, to: string, open: bool}
      */
     public function toArray(): array
     {
@@ -104,6 +108,7 @@ final readonly class PqrsFilters
             'overdue' => $this->overdue,
             'from' => $this->from,
             'to' => $this->to,
+            'open' => $this->open,
         ];
     }
 

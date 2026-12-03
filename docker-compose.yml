@@ -1,0 +1,57 @@
+# Portal PQRS con Docker
+#   cp .env.docker.example .env.docker   (y complétalo)
+#   docker compose up -d --build
+#   Panel central:   http://localhost:8080
+#   Empresas:        http://<subdominio>.localhost:8080
+name: app-pqrs
+
+x-app: &app
+  image: ${PQRS_IMAGE:-app-pqrs:latest}
+  build:
+    context: .
+    target: runtime
+  env_file: .env.docker
+  volumes:
+    - pqrs-storage:/var/www/html/storage
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *app
+    environment:
+      CONTAINER_ROLE: web
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "${PQRS_PORT:-8080}:8080"
+
+  worker:
+    <<: *app
+    environment:
+      CONTAINER_ROLE: worker
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      web:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB salen de .env.docker.
+    # Ese usuario es dueño del clúster: puede crear una base por empresa.
+    env_file: .env.docker
+    environment:
+      TZ: America/Bogota
+    volumes:
+      - pqrs-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  pqrs-storage:   # adjuntos de cada empresa (storage/tenant*) — respaldar
+  pqrs-db:        # base central + tenant_* — respaldar
