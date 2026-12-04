@@ -1,5 +1,6 @@
 import { Link, usePage, usePoll } from '@inertiajs/react';
 import { Bell, CheckCircle2, Clock } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -12,49 +13,100 @@ import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import admin from '@/routes/tenant/admin';
 
-/** Cada cuánto se refresca el contador (solo esos dos props, sin recargar la página). */
+/** Cada cuánto se refresca la campana (solo sus props, sin recargar la página). */
 const REFRESH_MS = 60_000;
 
+function readSeen(key: string): string[] {
+    try {
+        const raw = window.localStorage.getItem(key);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+
+        return Array.isArray(parsed)
+            ? parsed.filter((v): v is string => typeof v === 'string')
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeSeen(key: string, ids: string[]): void {
+    try {
+        window.localStorage.setItem(key, JSON.stringify(ids));
+    } catch {
+        // Navegador sin almacenamiento: la campana sigue funcionando sin recordar.
+    }
+}
+
 /**
- * Campana del panel de la empresa: PQRS abiertas asignadas al usuario,
- * con las más urgentes en un menú y acceso a la lista completa.
+ * Campana del panel de la empresa.
+ *
+ * El número son las PQRSF abiertas asignadas al usuario que todavía no ha
+ * visto: al abrir el menú se marcan como vistas y el número desaparece.
+ * Vuelve a salir cuando le asignan una nueva. (Lo visto se recuerda en
+ * este navegador.)
  */
 export function NotificationsBell() {
-    const { myOpenPqrs, myOpenPqrsList } = usePage().props;
-    const count = myOpenPqrs ?? 0;
+    const { myOpenPqrs, myOpenPqrsIds, myOpenPqrsList, tenant, auth } =
+        usePage().props;
+    const total = myOpenPqrs ?? 0;
+    const ids = myOpenPqrsIds ?? [];
     const items = myOpenPqrsList ?? [];
 
-    // Actualiza el número sin que el usuario tenga que recargar.
+    const storageKey = `pqrs-bell-seen:${tenant?.id ?? ''}:${auth.user?.id ?? ''}`;
+    const [seen, setSeen] = useState<string[]>([]);
+    // Las que eran nuevas al abrir el menú (para resaltarlas mientras está abierto).
+    const [newOnOpen, setNewOnOpen] = useState<string[]>([]);
+
+    useEffect(() => {
+        setSeen(readSeen(storageKey));
+    }, [storageKey]);
+
+    const unseen = ids.filter((id) => !seen.includes(id));
+    const badge = unseen.length;
+
     usePoll(
         REFRESH_MS,
-        { only: ['myOpenPqrs', 'myOpenPqrsList'] },
+        { only: ['myOpenPqrs', 'myOpenPqrsIds', 'myOpenPqrsList'] },
         { keepAlive: false },
     );
 
+    const onOpenChange = (open: boolean) => {
+        if (!open) {
+            setNewOnOpen([]);
+
+            return;
+        }
+
+        setNewOnOpen(unseen);
+        // Se guardan solo las abiertas actuales: las cerradas salen solas.
+        writeSeen(storageKey, ids);
+        setSeen(ids);
+    };
+
     return (
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={onOpenChange}>
             <DropdownMenuTrigger
                 className="relative flex size-10 items-center justify-center rounded-full border bg-background transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={
-                    count
-                        ? `Tienes ${count} PQRS abiertas asignadas`
-                        : 'Notificaciones: sin PQRS abiertas asignadas'
+                    badge
+                        ? `Tienes ${badge} PQRSF nuevas asignadas`
+                        : 'Notificaciones'
                 }
-                title="Mis PQRS abiertas"
+                title="Mis PQRSF abiertas"
             >
                 <Bell className="size-4" />
-                {count > 0 && (
+                {badge > 0 && (
                     <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-                        {count > 99 ? '99+' : count}
+                        {badge > 99 ? '99+' : badge}
                     </span>
                 )}
             </DropdownMenuTrigger>
 
             <DropdownMenuContent align="end" className="w-80 rounded-xl p-0">
                 <DropdownMenuLabel className="flex items-center justify-between px-4 py-3">
-                    <span className="text-sm font-bold">Mis PQRS abiertas</span>
+                    <span className="text-sm font-bold">Mis PQRSF abiertas</span>
                     <span className="text-xs text-muted-foreground">
-                        {count}
+                        {total}
                     </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator className="my-0" />
@@ -62,7 +114,7 @@ export function NotificationsBell() {
                 {items.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
                         <CheckCircle2 className="size-6" />
-                        No tienes PQRS abiertas asignadas.
+                        No tienes PQRSF abiertas asignadas.
                     </div>
                 ) : (
                     <div className="max-h-80 overflow-y-auto py-1">
@@ -77,7 +129,13 @@ export function NotificationsBell() {
                                     className="flex flex-col items-start gap-0.5"
                                 >
                                     <span className="flex w-full items-center justify-between gap-2">
-                                        <span className="font-mono text-xs font-bold">
+                                        <span className="flex items-center gap-1.5 font-mono text-xs font-bold">
+                                            {newOnOpen.includes(p.radicado) && (
+                                                <span
+                                                    className="size-2 rounded-full bg-primary"
+                                                    aria-label="Nueva"
+                                                />
+                                            )}
                                             {p.radicado}
                                         </span>
                                         {p.due_at && (
@@ -116,7 +174,7 @@ export function NotificationsBell() {
                         })}
                         className="w-full cursor-pointer justify-center text-sm font-bold"
                     >
-                        Ver todas mis PQRS abiertas
+                        Ver todas mis PQRSF abiertas
                     </Link>
                 </DropdownMenuItem>
             </DropdownMenuContent>

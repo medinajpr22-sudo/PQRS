@@ -126,11 +126,11 @@ export default function CentralPqrsIndex({
 
     return (
         <>
-            <Head title="PQRS de las empresas" />
+            <Head title="PQRSF de las empresas" />
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
-                    title="PQRS de las empresas"
+                    title="PQRSF de las empresas"
                     description="Consulta, descarga en Excel y elimina las solicitudes de cada empresa."
                     actions={
                         companies.length > 0 && (
@@ -181,7 +181,7 @@ export default function CentralPqrsIndex({
                         <Building2 className="size-8 text-muted-foreground" />
                         <p className="font-medium">Aún no hay empresas</p>
                         <p className="text-sm text-muted-foreground">
-                            Cuando crees una, aquí verás sus PQRS.
+                            Cuando crees una, aquí verás sus PQRSF.
                         </p>
                     </Card>
                 ) : (
@@ -220,7 +220,7 @@ export default function CentralPqrsIndex({
                                             setSearch(e.target.value)
                                         }
                                         placeholder="Buscar por radicado, nombre, correo, documento o asunto…"
-                                        aria-label="Buscar PQRS"
+                                        aria-label="Buscar PQRSF"
                                         className="h-11 pl-9"
                                     />
                                 </form>
@@ -414,7 +414,7 @@ export default function CentralPqrsIndex({
                                                 <p className="text-sm text-muted-foreground">
                                                     {filtered
                                                         ? 'Prueba con otros filtros.'
-                                                        : `${companyName} aún no tiene PQRS radicadas.`}
+                                                        : `${companyName} aún no tiene PQRSF radicadas.`}
                                                 </p>
                                             </td>
                                         </tr>
@@ -664,8 +664,8 @@ function DeleteDialog({
                     <>
                         <DialogTitle>
                             {count === 1
-                                ? `¿Eliminar la PQRS ${items[0].radicado}?`
-                                : `¿Eliminar ${count} PQRS?`}
+                                ? `¿Eliminar la PQRSF ${items[0].radicado}?`
+                                : `¿Eliminar ${count} PQRSF?`}
                         </DialogTitle>
                         <DialogDescription>
                             Se borran para siempre de {companyName}: la
@@ -787,6 +787,6 @@ function DeleteDialog({
 CentralPqrsIndex.layout = {
     breadcrumbs: [
         { title: 'Dashboard', href: dashboard() },
-        { title: 'PQRS', href: pqrsRoutes.index() },
+        { title: 'PQRSF', href: pqrsRoutes.index() },
     ],
 };

@@ -1,22 +1,28 @@
 import { Check } from 'lucide-react';
+import { useT } from '@/i18n';
+import type { MessageKey } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type { PqrsStatus } from '@/types';
 
-const STEPS: { key: PqrsStatus; label: string }[] = [
-    { key: 'radicada', label: 'Radicada' },
-    { key: 'en_tramite', label: 'En trámite' },
-    { key: 'respondida', label: 'Respondida' },
-    { key: 'cerrada', label: 'Cerrada' },
+// Flujo: se radica, queda en trámite y al responderla termina.
+// «Respondida» es de solicitudes antiguas: cuenta como terminada.
+const STEPS: { key: PqrsStatus; label: MessageKey }[] = [
+    { key: 'radicada', label: 'status.radicada' },
+    { key: 'en_tramite', label: 'status.en_tramite' },
+    { key: 'cerrada', label: 'status.cerrada' },
 ];
 
 /**
- * Línea de progreso del estado de una PQRS (usa el color de marca --brand).
+ * Línea de progreso del estado de una PQRSF (usa el color de marca --brand).
  */
 export function StatusSteps({ status }: { status: PqrsStatus }) {
-    const current = STEPS.findIndex((s) => s.key === status);
+    const t = useT();
+    const current = STEPS.findIndex(
+        (s) => s.key === (status === 'respondida' ? 'cerrada' : status),
+    );
 
     return (
-        <ol className="grid grid-cols-4">
+        <ol className="grid grid-cols-3">
             {STEPS.map((step, i) => {
                 const done = i <= current;
 
@@ -53,7 +59,7 @@ export function StatusSteps({ status }: { status: PqrsStatus }) {
                                     : 'text-zinc-400',
                             )}
                         >
-                            {step.label}
+                            {t(step.label)}
                         </span>
                     </li>
                 );

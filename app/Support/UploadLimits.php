@@ -80,11 +80,11 @@ final class UploadLimits
         $types = mb_strtoupper(implode(', ', config('pqrs.attachments.mimes')));
 
         return [
-            $field.'.max' => "Puedes adjuntar máximo {$maxFiles} ".($maxFiles === 1 ? 'archivo.' : 'archivos.'),
-            $field.'.*.max' => "Cada archivo puede pesar máximo {$perFile}. Reduce su tamaño (por ejemplo, guardándolo como PDF comprimido) e inténtalo de nuevo.",
-            $field.'.*.uploaded' => "Un archivo no se pudo subir: puede que pese más de {$perFile}, el máximo por archivo.",
-            $field.'.*.mimes' => "Solo se aceptan archivos {$types}.",
-            $field.'.*.file' => 'Uno de los adjuntos no es un archivo válido.',
+            $field.'.max' => __($maxFiles === 1 ? 'portal.validation.files_max_one' : 'portal.validation.files_max_many', ['count' => $maxFiles]),
+            $field.'.*.max' => __('portal.validation.file_too_big', ['size' => $perFile]),
+            $field.'.*.uploaded' => __('portal.validation.file_upload_failed', ['size' => $perFile]),
+            $field.'.*.mimes' => __('portal.validation.file_types', ['types' => $types]),
+            $field.'.*.file' => __('portal.validation.file_invalid'),
         ];
     }
 

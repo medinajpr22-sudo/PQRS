@@ -14,6 +14,7 @@ import {
     Send,
     Sparkles,
     StickyNote,
+    Tags,
     Undo2,
     UserCheck,
     UserRound,
@@ -64,6 +65,7 @@ type Props = {
         requester_document_type_label: string | null;
         requester_document: string | null;
         requester_phone: string | null;
+        is_anonymous?: boolean;
         health: {
             requester_is_affected: boolean | null;
             relationship: string | null;
@@ -100,6 +102,8 @@ type Props = {
     /** Falso si su responsable fue desactivado o ya no tiene la sede. */
     assigneeAvailable: boolean;
     sedes: { value: number; label: string }[];
+    /** Tipos a los que se puede reclasificar. */
+    types: Option[];
 };
 
 const ACTIVITY: Record<
@@ -140,6 +144,12 @@ const ACTIVITY: Record<
         className:
             'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
     },
+    type_changed: {
+        label: 'Reclasificación',
+        icon: Tags,
+        className:
+            'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+    },
 };
 
 export default function PqrsShow({
@@ -152,6 +162,7 @@ export default function PqrsShow({
     maxFiles,
     assigneeAvailable,
     sedes,
+    types,
 }: Props) {
     const { auth, errors, tenant, name: appName } = usePage().props;
     // Si el responsable actual fue desactivado, igual debe aparecer en la lista.
@@ -179,7 +190,7 @@ export default function PqrsShow({
         !isMine && (!pqrs.assignee || !assigneeAvailable || canAssignOthers);
     const isOpen = pqrs.status === 'radicada' || pqrs.status === 'en_tramite';
     const isClosed = pqrs.status === 'cerrada';
-    // Una PQRS cerrada solo admite notas internas: hay que reabrirla para
+    // Una PQRSF cerrada solo admite notas internas: hay que reabrirla para
     // responder. Se deriva del estado actual para que el formulario cambie
     // apenas se cierra la solicitud, sin recargar la página.
     const mode = isClosed ? 'note' : selectedMode;
@@ -786,7 +797,7 @@ export default function PqrsShow({
                                                 )}
                                             <p className="text-xs text-muted-foreground">
                                                 {mode === 'response'
-                                                    ? `La respuesta se envía a ${pqrs.requester_email}, queda visible en la consulta pública y la solicitud pasa a «Respondida».`
+                                                    ? `${pqrs.requester_email ? `La respuesta se envía a ${pqrs.requester_email}` : 'Es anónima sin correo: la respuesta se verá en la consulta pública con su código'}, queda visible en la consulta pública y la solicitud pasa a «Terminada».`
                                                     : 'Las notas internas no son visibles para el ciudadano.'}
                                             </p>
                                         </>
@@ -872,6 +883,26 @@ export default function PqrsShow({
                     </div>
 
                     <div className="space-y-6">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Tipo de solicitud</CardTitle>
+                            </CardHeader>
+                            <CardContent className="space-y-3 text-sm">
+                                <p className="flex items-center gap-2 font-medium">
+                                    <Tags className="size-4 text-muted-foreground" />
+                                    {pqrs.type_label}
+                                </p>
+                                {canChangeStatus && (
+                                    <TypeChange
+                                        radicado={pqrs.radicado}
+                                        options={types.filter(
+                                            (t) => t.value !== pqrs.type,
+                                        )}
+                                    />
+                                )}
+                            </CardContent>
+                        </Card>
+
                         <Card>
                             <CardHeader>
                                 <CardTitle>Sede</CardTitle>
@@ -961,13 +992,25 @@ export default function PqrsShow({
                                         </span>
                                     </p>
                                 )}
-                                <a
-                                    href={`mailto:${pqrs.requester_email}`}
-                                    className="flex items-center gap-2 hover:underline"
-                                >
-                                    <Mail className="size-4 text-muted-foreground" />
-                                    {pqrs.requester_email}
-                                </a>
+                                {pqrs.is_anonymous && (
+                                    <p className="w-fit rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                        Radicada de forma anónima
+                                    </p>
+                                )}
+                                {pqrs.requester_email ? (
+                                    <a
+                                        href={`mailto:${pqrs.requester_email}`}
+                                        className="flex items-center gap-2 hover:underline"
+                                    >
+                                        <Mail className="size-4 text-muted-foreground" />
+                                        {pqrs.requester_email}
+                                    </a>
+                                ) : (
+                                    <p className="flex items-center gap-2 text-muted-foreground">
+                                        <Mail className="size-4" />
+                                        Sin correo
+                                    </p>
+                                )}
                                 {pqrs.requester_phone && (
                                     <a
                                         href={`tel:${pqrs.requester_phone}`}
@@ -1020,7 +1063,7 @@ export default function PqrsShow({
                                     />
                                     {pqrs.closed_at && (
                                         <Row
-                                            label="Cerrada"
+                                            label="Terminada"
                                             value={formatDate(pqrs.closed_at)}
                                         />
                                     )}
@@ -1228,7 +1271,7 @@ PqrsShow.layout = {
 };
 
 /**
- * Trasladar la PQRS a otra sede (p. ej. el paciente eligió la equivocada).
+ * Trasladar la PQRSF a otra sede (p. ej. el paciente eligió la equivocada).
  */
 function SedeTransfer({
     radicado,
@@ -1287,6 +1330,77 @@ function SedeTransfer({
                         <Button type="submit" size="sm" disabled={processing}>
                             {processing && <Spinner />}
                             Trasladar
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setOpen(false)}
+                        >
+                            Cancelar
+                        </Button>
+                    </div>
+                </>
+            )}
+        </Form>
+    );
+}
+
+function TypeChange({
+    radicado,
+    options,
+}: {
+    radicado: string;
+    options: Option[];
+}) {
+    const [open, setOpen] = useState(false);
+
+    if (options.length === 0) {
+        return null;
+    }
+
+    if (!open) {
+        return (
+            <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+                Reclasificar
+            </Button>
+        );
+    }
+
+    return (
+        <Form
+            {...PqrsController.changeType.form(radicado)}
+            options={{ preserveScroll: true }}
+            onSuccess={() => setOpen(false)}
+            className="space-y-3"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <NativeSelect name="type" required defaultValue="">
+                        <option value="" disabled>
+                            Elige el tipo correcto…
+                        </option>
+                        {options.map((o) => (
+                            <option key={o.value} value={o.value}>
+                                {o.label}
+                            </option>
+                        ))}
+                    </NativeSelect>
+                    <InputError message={errors.type} />
+                    <Textarea
+                        name="reason"
+                        rows={2}
+                        placeholder="Motivo (opcional). Ej.: la radicó como queja pero es una felicitación."
+                    />
+                    <InputError message={errors.reason} />
+                    <p className="text-xs text-muted-foreground">
+                        La fecha de vencimiento se recalcula con el plazo del
+                        nuevo tipo.
+                    </p>
+                    <div className="flex gap-2">
+                        <Button type="submit" size="sm" disabled={processing}>
+                            {processing && <Spinner />}
+                            Reclasificar
                         </Button>
                         <Button
                             type="button"

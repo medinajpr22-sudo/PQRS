@@ -54,7 +54,63 @@ class PqrsFormRules
      */
     public static function documentLabel(?string $type): ?string
     {
-        return $type === null ? null : (self::DOCUMENT_TYPES[$type] ?? self::PATIENT_DOCUMENT_TYPES[$type] ?? $type);
+        if ($type === null) {
+            return null;
+        }
+
+        if (isset(self::DOCUMENT_TYPES[$type]) || isset(self::PATIENT_DOCUMENT_TYPES[$type])) {
+            return self::DOCUMENT_TYPES[$type] ?? self::PATIENT_DOCUMENT_TYPES[$type];
+        }
+
+        // Documentos de otros países (empresas con el portal en otro idioma).
+        foreach (\App\Support\Locales::codes() as $locale) {
+            $docs = __('portal.documents', [], $locale);
+
+            if (is_array($docs) && isset($docs['requester'][$type])) {
+                return $docs['requester'][$type];
+            }
+
+            if (is_array($docs) && isset($docs['patient'][$type])) {
+                return $docs['patient'][$type];
+            }
+        }
+
+        return $type;
+    }
+
+    /**
+     * Documentos de identidad del país de la empresa (idioma actual).
+     *
+     * @return array<string, string>
+     */
+    public static function documentTypes(): array
+    {
+        return (array) __('portal.documents.requester');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function patientDocumentTypes(): array
+    {
+        return (array) __('portal.documents.patient');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function healthRegimes(): array
+    {
+        return (array) __('portal.regimes');
+    }
+
+    /**
+     * @param  array<string, string>  $options
+     * @return list<array{value: string, label: string}>
+     */
+    public static function options(array $options): array
+    {
+        return collect($options)->map(fn ($label, $value) => ['value' => (string) $value, 'label' => $label])->values()->all();
     }
 
     /**
@@ -96,13 +152,18 @@ class PqrsFormRules
     {
         $enabledTypes = collect($schema['types'])->where('enabled', true)->pluck('key')->all();
 
+        // Anónima: no se piden nombre ni documento; el correo y el teléfono
+        // son opcionales (con correo recibe la respuesta).
+        $anon = 'exclude_if:anonymous,1';
+
         $rules = [
             'type' => ['required', Rule::in($enabledTypes)],
-            'requester_name' => ['required', 'string', 'max:150'],
-            'requester_email' => ['bail', 'required', 'string', 'max:150', ...self::emailRules()],
-            'requester_phone' => [$schema['require_phone'] ? 'required' : 'nullable', 'string', 'max:30'],
-            'requester_document_type' => [$schema['require_document'] ? 'required' : 'nullable', Rule::in(array_keys(self::DOCUMENT_TYPES))],
-            'requester_document' => [$schema['require_document'] ? 'required' : 'nullable', 'string', 'max:30', new DocumentNumber('requester_document_type')],
+            'anonymous' => ['nullable', 'boolean'],
+            'requester_name' => [$anon, 'required', 'string', 'max:150'],
+            'requester_email' => ['bail', 'required_unless:anonymous,1', 'nullable', 'string', 'max:150', ...self::emailRules()],
+            'requester_phone' => [$schema['require_phone'] ? 'required_unless:anonymous,1' : 'nullable', 'nullable', 'string', 'max:30'],
+            'requester_document_type' => [$anon, $schema['require_document'] ? 'required' : 'nullable', Rule::in(array_keys(self::documentTypes()))],
+            'requester_document' => [$anon, $schema['require_document'] ? 'required' : 'nullable', 'string', 'max:30', new DocumentNumber('requester_document_type')],
             'subject' => ['required', 'string', 'max:200'],
             'description' => ['required', 'string', 'min:20', 'max:5000'],
             'privacy' => ['accepted'],
@@ -123,15 +184,15 @@ class PqrsFormRules
             $other = 'exclude_if:requester_is_affected,1';
 
             $rules += [
-                'requester_is_affected' => ['required', 'boolean'],
-                'requester_relationship' => [$other, 'nullable', 'string', 'max:60'],
-                'affected_name' => [$other, 'required', 'string', 'max:150'],
-                'affected_document_type' => [$other, 'required', Rule::in(array_keys(self::PATIENT_DOCUMENT_TYPES))],
-                'affected_document' => [$other, 'required', 'string', 'max:30', new DocumentNumber('affected_document_type')],
-                'affected_phone' => [$other, 'nullable', 'string', 'max:30'],
-                'affected_email' => [$other, 'bail', 'nullable', 'string', 'max:150', ...self::emailRules()],
+                'requester_is_affected' => [$anon, 'required', 'boolean'],
+                'requester_relationship' => [$anon, $other, 'nullable', 'string', 'max:60'],
+                'affected_name' => [$anon, $other, 'required', 'string', 'max:150'],
+                'affected_document_type' => [$anon, $other, 'required', Rule::in(array_keys(self::patientDocumentTypes()))],
+                'affected_document' => [$anon, $other, 'required', 'string', 'max:30', new DocumentNumber('affected_document_type')],
+                'affected_phone' => [$anon, $other, 'nullable', 'string', 'max:30'],
+                'affected_email' => [$anon, $other, 'bail', 'nullable', 'string', 'max:150', ...self::emailRules()],
                 'eps' => ['nullable', 'string', 'max:120'],
-                'health_regime' => ['nullable', Rule::in(array_keys(self::HEALTH_REGIMES))],
+                'health_regime' => ['nullable', Rule::in(array_keys(self::healthRegimes()))],
                 'attended_on' => ['nullable', 'date', 'after:2000-01-01', 'before_or_equal:today'],
             ];
         }
@@ -198,7 +259,9 @@ class PqrsFormRules
             $domain = mb_strtolower(trim(Str::afterLast($value, '@')));
 
             if (isset(self::EMAIL_TYPOS[$domain])) {
-                $fail('Revisa el :attribute: ¿quisiste decir «'.mb_strtolower(Str::beforeLast(trim($value), '@')).'@'.self::EMAIL_TYPOS[$domain].'»?');
+                $fail(__('portal.validation.email_typo', [
+                    'suggestion' => mb_strtolower(Str::beforeLast(trim($value), '@')).'@'.self::EMAIL_TYPOS[$domain],
+                ]));
             }
         };
     }
@@ -210,7 +273,7 @@ class PqrsFormRules
      */
     public static function emailMessages(): array
     {
-        $message = 'Revisa el :attribute: no parece un correo válido (debe ser como nombre@gmail.com).';
+        $message = __('portal.validation.email_invalid');
 
         return [
             'requester_email.email' => $message,
@@ -226,32 +289,10 @@ class PqrsFormRules
      */
     public static function attributes(array $schema): array
     {
-        $attributes = [
-            'type' => 'tipo de solicitud',
-            'sede_id' => 'sede',
-            'risk_level' => 'nivel de riesgo',
-            'requester_name' => 'nombre completo',
-            'requester_email' => 'correo electrónico',
-            'requester_phone' => 'teléfono',
-            'requester_document_type' => 'tipo de documento',
-            'requester_document' => 'número de documento',
-            'requester_is_affected' => 'quién recibió el servicio',
-            'requester_relationship' => 'parentesco',
-            'affected_name' => 'nombre del afectado',
-            'affected_document_type' => 'tipo de documento del afectado',
-            'affected_document' => 'número de documento del afectado',
-            'affected_phone' => 'teléfono del afectado',
-            'affected_email' => 'correo del afectado',
-            'eps' => 'EPS',
-            'health_regime' => 'régimen',
-            'service' => 'servicio recibido',
-            'attended_on' => 'fecha de atención',
-            'subject' => 'asunto',
-            'description' => 'descripción',
-            'privacy' => 'autorización de tratamiento de datos',
-            'attachments' => 'adjuntos',
-            'attachments.*' => 'archivo adjunto',
-        ];
+        $attributes = collect((array) __('portal.attributes'))
+            ->except(['attachments_item', 'radicado', 'tracking'])
+            ->all();
+        $attributes['attachments.*'] = __('portal.attributes.attachments_item');
 
         foreach ($schema['fields'] as $field) {
             $attributes['fields.'.$field['key']] = mb_strtolower($field['label']);

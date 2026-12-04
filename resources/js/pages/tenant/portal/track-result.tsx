@@ -4,6 +4,8 @@ import { PortalCard } from '@/components/portal/portal-card';
 import { StatusBadge } from '@/components/pqrs/status-badge';
 import { StatusSteps } from '@/components/pqrs/status-steps';
 import { Button } from '@/components/ui/button';
+import { useT } from '@/i18n';
+import type { MessageKey } from '@/i18n';
 import { formatDate, formatDateTime, formatFileSize } from '@/lib/format';
 import {
     attachment as attachmentRoute,
@@ -30,35 +32,40 @@ type Props = {
     accessMinutes: number;
 };
 
-const ACTIVITY_LABEL: Record<PqrsActivityItem['type'], string> = {
-    created: 'Solicitud radicada',
-    status_changed: 'Cambio de estado',
-    note: 'Nota',
-    response: 'Respuesta de la empresa',
+const ACTIVITY_LABEL: Record<PqrsActivityItem['type'], MessageKey> = {
+    created: 'result.activity.created',
+    status_changed: 'result.activity.status_changed',
+    note: 'result.activity.note',
+    response: 'result.activity.response',
+    type_changed: 'result.activity.type_changed',
     // Las asignaciones y traslados de sede son internos y nunca llegan al
     // portal; se dejan por completitud del tipo.
-    assigned: 'Asignación',
-    sede_changed: 'Traslado de sede',
+    assigned: 'result.activity.assigned',
+    sede_changed: 'result.activity.sede_changed',
 };
 
 export default function TrackResult({ pqrs, accessMinutes }: Props) {
+    const t = useT();
+
     return (
         <>
-            <Head title={`Radicado ${pqrs.radicado}`} />
+            <Head title={t('common.radicado_title', { radicado: pqrs.radicado })} />
 
             <div className="space-y-5">
                 <PortalCard>
                     <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                         <div>
                             <p className="text-xs font-medium tracking-wider text-zinc-500 uppercase">
-                                Radicado
+                                {t('result.radicado')}
                             </p>
                             <p className="font-mono text-2xl font-bold text-(--brand)">
                                 {pqrs.radicado}
                             </p>
                             <p className="mt-1 text-sm text-zinc-600">
                                 {pqrs.type}
-                                {pqrs.sede ? ` · Sede ${pqrs.sede}` : ''}
+                                {pqrs.sede
+                                    ? ` · ${t('result.sede', { sede: pqrs.sede })}`
+                                    : ''}
                                 {pqrs.risk ? ` · ${pqrs.risk}` : ''} ·{' '}
                                 {pqrs.subject}
                             </p>
@@ -76,14 +83,16 @@ export default function TrackResult({ pqrs, accessMinutes }: Props) {
 
                     <dl className="mt-8 grid gap-3 text-sm sm:grid-cols-3">
                         <div className="rounded-lg bg-zinc-50 p-3">
-                            <dt className="text-xs text-zinc-500">Radicada</dt>
+                            <dt className="text-xs text-zinc-500">
+                                {t('result.created')}
+                            </dt>
                             <dd className="font-medium">
                                 {formatDate(pqrs.created_at)}
                             </dd>
                         </div>
                         <div className="rounded-lg bg-zinc-50 p-3">
                             <dt className="text-xs text-zinc-500">
-                                Fecha máxima de respuesta
+                                {t('common.due_date')}
                             </dt>
                             <dd className="font-medium">
                                 {formatDate(pqrs.due_at)}
@@ -91,18 +100,18 @@ export default function TrackResult({ pqrs, accessMinutes }: Props) {
                         </div>
                         <div className="rounded-lg bg-zinc-50 p-3">
                             <dt className="text-xs text-zinc-500">
-                                Respondida
+                                {t('result.responded')}
                             </dt>
                             <dd className="font-medium">
                                 {pqrs.responded_at
                                     ? formatDate(pqrs.responded_at)
-                                    : 'Pendiente'}
+                                    : t('result.pending')}
                             </dd>
                         </div>
                     </dl>
                 </PortalCard>
 
-                <PortalCard title="Historial">
+                <PortalCard title={t('result.history')}>
                     <ol className="space-y-5">
                         {pqrs.activities.map((a) => (
                             <li key={a.id} className="flex gap-3">
@@ -121,7 +130,7 @@ export default function TrackResult({ pqrs, accessMinutes }: Props) {
                                 </span>
                                 <div className="min-w-0 flex-1">
                                     <p className="text-sm font-medium">
-                                        {ACTIVITY_LABEL[a.type]}
+                                        {t(ACTIVITY_LABEL[a.type])}
                                         <span className="ml-2 text-xs font-normal text-zinc-500">
                                             {formatDateTime(a.created_at)}
                                         </span>
@@ -179,13 +188,11 @@ export default function TrackResult({ pqrs, accessMinutes }: Props) {
                             as="button"
                         >
                             <Search />
-                            Cerrar y consultar otra solicitud
+                            {t('result.close')}
                         </Link>
                     </Button>
                     <p className="text-center text-xs text-zinc-500">
-                        Si estás en un computador compartido, ciérrala al
-                        terminar. Por seguridad, se cierra sola en{' '}
-                        {accessMinutes} minutos.
+                        {t('result.close_hint', { minutes: accessMinutes })}
                     </p>
                 </div>
             </div>
@@ -195,5 +202,5 @@ export default function TrackResult({ pqrs, accessMinutes }: Props) {
 
 TrackResult.layout = {
     active: 'track',
-    title: 'Estado de tu solicitud',
+    title: 'result.layout_title',
 };

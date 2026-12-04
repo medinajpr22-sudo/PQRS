@@ -11,6 +11,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { enterDelay, Reveal } from '@/components/portal/reveal';
+import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type { PqrsTypeConfig, RiskLevelOption } from '@/types';
 
@@ -35,6 +36,8 @@ export function SaludHome({
     types: PqrsTypeConfig[];
     riskLevels: RiskLevelOption[];
 }) {
+    const t = useT();
+
     return (
         <div className="space-y-14">
             <TrackingBar />
@@ -42,13 +45,12 @@ export function SaludHome({
             <section>
                 <Reveal>
                     <h2 className="text-3xl font-bold md:text-4xl">
-                        Seleccione el tipo de solicitud
+                        {t('salud.types.title')}
                     </h2>
                     <p className="mt-2 max-w-2xl text-zinc-600">
-                        Lea las definiciones y elija la que mejor describe su
-                        caso.
+                        {t('salud.types.description')}
                         {riskLevels.length > 0 &&
-                            ' Si tiene dudas entre un reclamo y otro, mida el riesgo.'}
+                            ` ${t('salud.types.risk_hint')}`}
                     </p>
                 </Reveal>
 
@@ -74,6 +76,7 @@ export function SaludHome({
  */
 function TrackingBar() {
     const [radicado, setRadicado] = useState('');
+    const t = useT();
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
@@ -90,23 +93,22 @@ function TrackingBar() {
             className="portal-enter relative -mt-20 flex flex-col gap-4 rounded-xl bg-(--brand) p-5 text-(--brand-fg) shadow-lg md:flex-row md:items-center md:gap-6 md:px-6"
         >
             <p className="text-lg leading-snug font-bold md:max-w-sm">
-                ¿Ya radicó una solicitud? Consulte su respuesta con el número de
-                radicado.
+                {t('salud.track.title')}
             </p>
             <div className="flex flex-1 flex-col gap-3 sm:flex-row">
                 <input
                     name="radicado"
                     value={radicado}
                     onChange={(e) => setRadicado(e.target.value)}
-                    placeholder="Número de radicado"
-                    aria-label="Número de radicado"
+                    placeholder={t('common.radicado_number')}
+                    aria-label={t('common.radicado_number')}
                     className="h-12 w-full rounded-lg border-2 border-black bg-white px-4 font-mono text-zinc-900 uppercase placeholder:font-sans placeholder:text-zinc-500 placeholder:normal-case focus:ring-2 focus:ring-black focus:outline-none sm:flex-1"
                 />
                 <button
                     type="submit"
                     className="h-12 rounded-full bg-black px-6 text-sm font-bold text-white transition-colors hover:bg-zinc-800"
                 >
-                    Hacer seguimiento
+                    {t('salud.track.cta')}
                 </button>
             </div>
         </form>
@@ -121,7 +123,7 @@ function TypeRow({
     riskLevels: RiskLevelOption[];
 }) {
     const Icon = ICONS[type.key] ?? Hand;
-    const article = type.key === 'reclamo' ? 'un' : 'una';
+    const t = useT();
 
     return (
         <Reveal as="article" className="group flex gap-5 py-8 sm:gap-8">
@@ -147,7 +149,7 @@ function TypeRow({
                             : 'bg-black text-white',
                     )}
                 >
-                    Enviar {article} {type.label.toLowerCase()}
+                    {t('salud.send', { type: type.label.toLowerCase() })}
                 </Link>
             </div>
         </Reveal>
@@ -159,10 +161,12 @@ function TypeRow({
  * con ese nivel ya elegido.
  */
 function RiskLevels({ levels }: { levels: RiskLevelOption[] }) {
+    const t = useT();
+
     return (
         <>
             <p className="mt-2 text-zinc-600">
-                Se clasifica en tres niveles según el riesgo para la persona:
+                {t('salud.risk.intro')}
             </p>
             <div className="mt-5 grid gap-4 md:grid-cols-3">
                 {levels.map((level, i) => {
@@ -203,8 +207,7 @@ function RiskLevels({ levels }: { levels: RiskLevelOption[] }) {
                 })}
             </div>
             <p className="mt-5 rounded-md border-l-4 border-(--brand) bg-[#f6f3f0] px-5 py-3 text-sm">
-                Si su caso es de riesgo vital, seleccione ese nivel para que sea
-                atendido con prioridad.
+                {t('salud.risk.vital_hint')}
             </p>
         </>
     );

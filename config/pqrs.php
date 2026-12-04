@@ -119,7 +119,7 @@ return [
     |
     | "acks_per_address" frena que un robot llene el buzón de otra persona
     | radicando con su correo: pasado ese número de acuses en un día, la
-    | PQRS se radica igual (el número se ve en pantalla), pero sin correo.
+    | PQRSF se radica igual (el número se ve en pantalla), pero sin correo.
     |
     | "check_dns" rechaza correos cuyo dominio no existe o no recibe correos
     | (p. ej. «gmial.com»). Cada correo que rebota le resta reputación al
@@ -146,7 +146,7 @@ return [
     |
     | El formulario de radicación pide marcar «No soy un robot». Al marcarla,
     | el navegador resuelve un pequeño cálculo (prueba de trabajo) que para
-    | una persona tarda un par de segundos, pero que encarece enviar PQRS en
+    | una persona tarda un par de segundos, pero que encarece enviar PQRSF en
     | masa. Funciona en el propio servidor: no usa Google ni otros servicios
     | externos y no guarda cookies ni datos del ciudadano.
     |

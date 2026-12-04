@@ -1,11 +1,21 @@
 const TIME_ZONE = 'America/Bogota';
 
+/**
+ * Idioma de las fechas y números. El panel usa español de Colombia; el
+ * portal público lo cambia al de la empresa (ver layouts/portal-layout.tsx).
+ */
+let dateLocale = 'es-CO';
+
+export function setDateLocale(locale: string): void {
+    dateLocale = locale;
+}
+
 export function formatDate(value: string | null | undefined): string {
     if (!value) {
         return '—';
     }
 
-    return new Intl.DateTimeFormat('es-CO', {
+    return new Intl.DateTimeFormat(dateLocale, {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -18,7 +28,7 @@ export function formatDateTime(value: string | null | undefined): string {
         return '—';
     }
 
-    return new Intl.DateTimeFormat('es-CO', {
+    return new Intl.DateTimeFormat(dateLocale, {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -36,7 +46,7 @@ export function formatLetterDate(value: string | null | undefined): string {
         return '—';
     }
 
-    return new Intl.DateTimeFormat('es-CO', {
+    return new Intl.DateTimeFormat(dateLocale, {
         day: 'numeric',
         month: 'long',
         year: 'numeric',
@@ -49,7 +59,7 @@ export function formatLongDate(value: string | null | undefined): string {
         return '—';
     }
 
-    return new Intl.DateTimeFormat('es-CO', {
+    return new Intl.DateTimeFormat(dateLocale, {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -61,13 +71,13 @@ export function formatLongDate(value: string | null | undefined): string {
 export function formatMonth(yearMonth: string): string {
     const [year, month] = yearMonth.split('-').map(Number);
 
-    return new Intl.DateTimeFormat('es-CO', { month: 'short' })
+    return new Intl.DateTimeFormat(dateLocale, { month: 'short' })
         .format(new Date(year, month - 1, 1))
         .replace('.', '');
 }
 
 export function formatNumber(value: number): string {
-    return new Intl.NumberFormat('es-CO').format(value);
+    return new Intl.NumberFormat(dateLocale).format(value);
 }
 
 export function formatFileSize(bytes: number): string {

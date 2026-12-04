@@ -28,8 +28,10 @@ class TenantDefaults
     /**
      * @return array<string, mixed>
      */
-    public static function theme(string $companyName = ''): array
+    public static function theme(string $companyName = '', string $locale = Locales::DEFAULT): array
     {
+        $t = fn (string $key, array $replace = []) => __('portal.theme.'.$key, $replace, $locale);
+
         return [
             'layout' => 'corporate',
             'primary_color' => '#1d4ed8',
@@ -41,10 +43,10 @@ class TenantDefaults
             'logo_path' => null,
             // Ícono de la pestaña del navegador (favicon). Si no hay, se usa el logo.
             'icon_path' => null,
-            'hero_title' => 'Peticiones, quejas, reclamos y sugerencias',
+            'hero_title' => $t('hero_title'),
             'hero_subtitle' => $companyName !== ''
-                ? "En {$companyName} queremos escucharte. Radica tu solicitud y haz seguimiento en línea."
-                : 'Radica tu solicitud y haz seguimiento en línea.',
+                ? $t('hero_subtitle', ['company' => $companyName])
+                : $t('hero_subtitle_generic'),
             'footer_text' => '',
             'website_url' => '',
         ];
@@ -53,13 +55,13 @@ class TenantDefaults
     /**
      * @return array<string, mixed>
      */
-    public static function formSchema(): array
+    public static function formSchema(string $locale = Locales::DEFAULT): array
     {
         return [
             'types' => array_map(fn (PqrsType $type) => [
                 'key' => $type->value,
-                'label' => $type->label(),
-                'description' => $type->description(),
+                'label' => __("portal.types.{$type->value}.label", [], $locale),
+                'description' => __("portal.types.{$type->value}.description", [], $locale),
                 'enabled' => $type !== PqrsType::Denuncia,
                 'sla_days' => $type->defaultSlaDays(),
             ], PqrsType::cases()),
@@ -77,7 +79,7 @@ class TenantDefaults
             // externa…). Si hay alguno, el ciudadano elige el que recibió.
             'services' => [],
             'privacy_policy_url' => '',
-            'privacy_text' => 'Autorizo el tratamiento de mis datos personales conforme a la Ley 1581 de 2012 y la política de tratamiento de datos de la empresa.',
+            'privacy_text' => __('portal.theme.privacy_text', [], $locale),
         ];
     }
 
@@ -88,9 +90,9 @@ class TenantDefaults
      * @param  array<string, mixed>|null  $schema
      * @return array<string, mixed>
      */
-    public static function mergeFormSchema(?array $schema): array
+    public static function mergeFormSchema(?array $schema, string $locale = Locales::DEFAULT): array
     {
-        $defaults = self::formSchema();
+        $defaults = self::formSchema($locale);
         $schema = array_merge($defaults, $schema ?? []);
 
         $savedTypes = collect($schema['types'] ?? [])->keyBy('key');
@@ -101,4 +103,56 @@ class TenantDefaults
 
         return $schema;
     }
+
+    /**
+     * Al cambiar el idioma de una empresa, los textos que la empresa dejó
+     * tal como venían por defecto pasan al nuevo idioma. Lo que la empresa
+     * escribió a su manera se respeta.
+     *
+     * @param  array<string, mixed>|null  $theme
+     * @param  array<string, mixed>|null  $schema
+     * @return array{0: array<string, mixed>|null, 1: array<string, mixed>|null}
+     */
+    public static function retranslate(?array $theme, ?array $schema, string $company, string $from, string $to): array
+    {
+        if ($from === $to) {
+            return [$theme, $schema];
+        }
+
+        $old = self::theme($company, $from);
+        $new = self::theme($company, $to);
+
+        foreach (['hero_title', 'hero_subtitle'] as $key) {
+            if ($theme !== null && ($theme[$key] ?? null) === $old[$key]) {
+                $theme[$key] = $new[$key];
+            }
+        }
+
+        if ($schema !== null) {
+            $oldSchema = self::formSchema($from);
+            $newSchema = self::formSchema($to);
+
+            if (($schema['privacy_text'] ?? null) === $oldSchema['privacy_text']) {
+                $schema['privacy_text'] = $newSchema['privacy_text'];
+            }
+
+            $oldTypes = collect($oldSchema['types'])->keyBy('key');
+            $newTypes = collect($newSchema['types'])->keyBy('key');
+
+            $schema['types'] = collect($schema['types'] ?? [])->map(function ($type) use ($oldTypes, $newTypes) {
+                $key = $type['key'] ?? null;
+
+                foreach (['label', 'description'] as $field) {
+                    if ($key !== null && isset($type[$field]) && $type[$field] === ($oldTypes[$key][$field] ?? null)) {
+                        $type[$field] = $newTypes[$key][$field];
+                    }
+                }
+
+                return $type;
+            })->values()->all();
+        }
+
+        return [$theme, $schema];
+    }
 }
+

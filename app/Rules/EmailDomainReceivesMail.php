@@ -48,7 +48,7 @@ final class EmailDomainReceivesMail implements ValidationRule
             return;
         }
 
-        $fail('Revisa el :attribute: el dominio «'.Str::afterLast(trim($value), '@').'» no existe o no recibe correos.');
+        $fail(__('portal.validation.email_domain', ['domain' => Str::afterLast(trim($value), '@')]));
     }
 
     private function receivesMail(string $domain): bool

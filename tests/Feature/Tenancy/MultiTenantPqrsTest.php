@@ -194,8 +194,9 @@ test('a citizen can file a pqrs, gets a radicado and an email', function () {
 
     $pqrs = $tenant->run(fn () => Pqrs::sole());
 
+    // Flujo automático: al radicar queda «En trámite».
     expect($pqrs->radicado)->toBe('DEL-'.now()->year.'-00001')
-        ->and($pqrs->status)->toBe(PqrsStatus::Radicada)
+        ->and($pqrs->status)->toBe(PqrsStatus::EnTramite)
         ->and($pqrs->requester_email)->toBe('ciudadano@example.com')
         ->and($pqrs->due_at->isAfter(now()->addDays(14)))->toBeTrue();
 
@@ -255,8 +256,10 @@ test('staff can answer a pqrs and the citizen is notified', function () {
 
     $pqrs = $tenant->run(fn () => Pqrs::sole());
 
-    expect($pqrs->status)->toBe(PqrsStatus::Respondida)
+    // Enviar la respuesta la termina automáticamente.
+    expect($pqrs->status)->toBe(PqrsStatus::Cerrada)
         ->and($pqrs->responded_at)->not->toBeNull()
+        ->and($pqrs->closed_at)->not->toBeNull()
         ->and($pqrs->assigned_to)->toBe($staff->id);
 
     Notification::assertSentOnDemand(PqrsRespondedNotification::class);
@@ -329,7 +332,7 @@ test('status changes follow the allowed transitions and are always recorded', fu
     $status = portal($tenant, "admin/pqrs/{$radicado}/estado");
     $activities = portal($tenant, "admin/pqrs/{$radicado}/actividades");
 
-    // Una nota interna la pasa a "En trámite" y queda en el historial.
+    // Al radicar ya queda «En trámite»; una nota interna no la cambia.
     $this->actingAs($staff)->post($activities, ['type' => 'note', 'body' => 'Revisando el caso.']);
     expect($tenant->run(fn () => Pqrs::sole()->status))->toBe(PqrsStatus::EnTramite);
 
@@ -352,7 +355,8 @@ test('status changes follow the allowed transitions and are always recorded', fu
 
     expect($pqrs->status)->toBe(PqrsStatus::EnTramite)
         ->and($pqrs->closed_at)->toBeNull()
-        ->and($pqrs->activities->where('type', 'status_changed')->count())->toBe(3);
+        // Cerrar y reabrir (al radicar ya entra «En trámite»).
+        ->and($pqrs->activities->where('type', 'status_changed')->count())->toBe(2);
 });
 
 test('radicado numbers are compared as numbers, not text', function () {
@@ -645,6 +649,9 @@ test('a note from someone who is not in charge does not change the status', func
     $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id]));
 
     [$ana, $luis, $radicado] = $tenant->run(fn () => [makeStaff('ana', sedes: [$neiva]), makeStaff('luis', sedes: [$neiva]), Pqrs::sole()->radicado]);
+    // Las nuevas entran «En trámite»; las radicadas antes del flujo
+    // automático pueden seguir en «Radicada».
+    $tenant->run(fn () => Pqrs::sole()->forceFill(['status' => PqrsStatus::Radicada])->save());
 
     $this->actingAs($ana)->patch(portal($tenant, "admin/pqrs/{$radicado}/asignacion"), ['assigned_to' => $ana->id]);
     $this->actingAs($luis)
@@ -1037,7 +1044,11 @@ test('only the person in charge answers and agents cannot take a pqrs from someo
     $this->actingAs($ana)->post($reply, ['type' => 'response', 'take' => '1', 'body' => 'Intento responder la de Juan.'])->assertSessionHasErrors('body');
     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($juan->id);
 
-    // El administrador sí puede asumirla para responder.
+    // La respuesta de Juan la terminó: el administrador la reabre (con
+    // motivo) y sí puede asumirla para responder.
+    $this->actingAs($admin)
+        ->patch(portal($tenant, "admin/pqrs/{$radicado}/estado"), ['status' => 'en_tramite', 'reason' => 'Falta complementar la respuesta.'])
+        ->assertSessionHasNoErrors();
     $this->actingAs($admin)->post($reply, ['type' => 'response', 'take' => '1', 'body' => 'Complemento de la respuesta.'])->assertSessionHasNoErrors();
     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($admin->id);
 });
@@ -1868,7 +1879,7 @@ test('a company admin downloads the filtered pqrs list in excel', function () {
     expect($rows)->toHaveCount(2)
         ->and($header)->toContain('Radicado', 'Sede', 'Cumplimiento', 'Paciente', 'EPS')->not->toContain('Empresa')
         ->and($row['Sede'])->toBe('Norte')
-        ->and($row['Estado'])->toBe('Radicada')
+        ->and($row['Estado'])->toBe('En trámite')
         ->and($row['Cumplimiento'])->toBe('En plazo')
         ->and($row['Asunto'])->toBe('=HYPERLINK("https://malo.example","Clic")')
         // Lo que escribe el ciudadano nunca es una fórmula de Excel.

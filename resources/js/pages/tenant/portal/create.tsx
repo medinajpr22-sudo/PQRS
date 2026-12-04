@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useLocale, useT } from '@/i18n';
 import { formatFileSize } from '@/lib/format';
 import { describeLimits, pickFiles } from '@/lib/upload-limits';
 import type { UploadRules } from '@/lib/upload-limits';
@@ -21,6 +22,8 @@ import type { FormSchema, Option, RiskLevelOption } from '@/types';
 type Props = {
     schema: FormSchema;
     documentTypes: Option[];
+    /** Documento que aparece elegido (depende del país de la empresa). */
+    defaultDocumentType?: string;
     patientDocumentTypes: Option[];
     healthRegimes: Option[];
     attachmentRules: UploadRules;
@@ -34,6 +37,7 @@ type Props = {
 export default function CreatePqrs({
     schema,
     documentTypes,
+    defaultDocumentType = 'CC',
     patientDocumentTypes,
     healthRegimes,
     attachmentRules,
@@ -43,6 +47,8 @@ export default function CreatePqrs({
     initialRisk,
     captcha,
 }: Props) {
+    const t = useT();
+    const locale = useLocale();
     const [files, setFiles] = useState<File[]>([]);
     // Archivos que no se agregaron (muy pesados, de otro tipo…) y por qué.
     const [fileProblems, setFileProblems] = useState<string[]>([]);
@@ -54,9 +60,13 @@ export default function CreatePqrs({
     const asksRisk = riskLevels.length > 0 && selectedType === 'reclamo';
     // '1': el solicitante es el afectado; '0': lo radica por otra persona.
     const [isAffected, setIsAffected] = useState<string | null>(null);
+    // Radicar sin nombre ni documento (correo opcional).
+    const [anonymous, setAnonymous] = useState(false);
     // El teclado del celular depende del documento: el pasaporte lleva letras.
-    const [requesterDocType, setRequesterDocType] = useState('CC');
-    const [affectedDocType, setAffectedDocType] = useState('CC');
+    const [requesterDocType, setRequesterDocType] =
+        useState(defaultDocumentType);
+    const [affectedDocType, setAffectedDocType] =
+        useState(defaultDocumentType);
     // «Hoy» en Colombia (como lo valida el servidor), aunque el navegador esté en otra zona.
     const today = new Date().toLocaleDateString('en-CA', {
         timeZone: 'America/Bogota',
@@ -80,13 +90,14 @@ export default function CreatePqrs({
         Object.entries(errors).find(([k]) => k.startsWith('attachments.'))?.[1];
 
     let step = 2;
-    const patientStep = schema.health_data ? ++step : undefined;
+    const showPatient = schema.health_data && !anonymous;
+    const patientStep = showPatient ? ++step : undefined;
     const fieldsStep = schema.fields.length > 0 ? ++step : undefined;
     const detailStep = ++step;
 
     return (
         <>
-            <Head title="Radicar PQRS" />
+            <Head title={t('nav.create')} />
 
             <Form
                 {...PqrsSubmissionController.store.form()}
@@ -127,12 +138,13 @@ export default function CreatePqrs({
                                 ) : (
                                     <>
                                         <p className="font-semibold">
-                                            Revisa la información del formulario
+                                            {t('form.errors.title')}
                                         </p>
                                         <p>
-                                            Hay {Object.keys(errors).length}{' '}
-                                            campo(s) con errores marcados en
-                                            rojo.
+                                            {t('form.errors.count', {
+                                                count: Object.keys(errors)
+                                                    .length,
+                                            })}
                                         </p>
                                     </>
                                 )}
@@ -141,8 +153,8 @@ export default function CreatePqrs({
 
                         <PortalCard
                             step={1}
-                            title="Tipo de solicitud"
-                            description="Selecciona la opción que mejor describe tu caso."
+                            title={t('form.type.title')}
+                            description={t('form.type.description')}
                         >
                             <div
                                 role="radiogroup"
@@ -174,8 +186,9 @@ export default function CreatePqrs({
                                                 {type.description}
                                             </span>
                                             <span className="mt-1 block text-xs font-medium text-zinc-600">
-                                                Respuesta: hasta {type.sla_days}{' '}
-                                                días hábiles
+                                                {t('form.type.sla', {
+                                                    days: type.sla_days,
+                                                })}
                                             </span>
                                         </span>
                                     </label>
@@ -188,11 +201,10 @@ export default function CreatePqrs({
                             {asksRisk && (
                                 <fieldset className="portal-expand mt-6">
                                     <legend className="font-bold">
-                                        Nivel de riesgo del reclamo
+                                        {t('form.risk.title')}
                                     </legend>
                                     <p className="text-sm text-zinc-500">
-                                        Si tu caso es de riesgo vital, elige ese
-                                        nivel para que se atienda con prioridad.
+                                        {t('form.risk.hint')}
                                     </p>
                                     <div className="mt-3 grid gap-3 md:grid-cols-3">
                                         {riskLevels.map((level) => (
@@ -234,7 +246,7 @@ export default function CreatePqrs({
                             {sedes.length > 0 && (
                                 <div className="mt-5 grid gap-2 sm:max-w-sm">
                                     <Label htmlFor="sede_id">
-                                        Sede a la que diriges tu solicitud
+                                        {t('form.sede.label')}
                                     </Label>
                                     <NativeSelect
                                         id="sede_id"
@@ -248,7 +260,7 @@ export default function CreatePqrs({
                                         aria-invalid={!!errors.sede_id}
                                     >
                                         <option value="" disabled>
-                                            Selecciona una sede
+                                            {t('form.sede.placeholder')}
                                         </option>
                                         {sedes.map((s) => (
                                             <option
@@ -266,13 +278,42 @@ export default function CreatePqrs({
 
                         <PortalCard
                             step={2}
-                            title="Datos del solicitante"
-                            description="Te enviaremos el radicado y la respuesta a tu correo."
+                            title={t('form.requester.title')}
+                            description={
+                                anonymous
+                                    ? t('form.requester.description_anonymous')
+                                    : t('form.requester.description')
+                            }
                         >
+                            <label
+                                htmlFor="anonymous"
+                                className="mb-5 flex cursor-pointer items-start gap-3 rounded-xl border border-dashed p-4 has-data-[state=checked]:border-(--brand) has-data-[state=checked]:bg-(--brand-soft)"
+                            >
+                                <Checkbox
+                                    id="anonymous"
+                                    name="anonymous"
+                                    value="1"
+                                    checked={anonymous}
+                                    onCheckedChange={(v) =>
+                                        setAnonymous(v === true)
+                                    }
+                                    className="mt-0.5"
+                                />
+                                <span className="grid gap-0.5">
+                                    <span className="text-sm font-semibold">
+                                        {t('form.anonymous.label')}
+                                    </span>
+                                    <span className="text-xs text-zinc-500">
+                                        {t('form.anonymous.help')}
+                                    </span>
+                                </span>
+                            </label>
+
                             <div className="grid gap-5 sm:grid-cols-2">
+                                {!anonymous && (
                                 <div className="grid gap-2 sm:col-span-2">
                                     <Label htmlFor="requester_name">
-                                        Nombre completo o razón social
+                                        {t('form.requester.name')}
                                         <Required />
                                     </Label>
                                     <Input
@@ -286,18 +327,19 @@ export default function CreatePqrs({
                                         message={errors.requester_name}
                                     />
                                 </div>
+                                )}
 
-                                {schema.require_document && (
+                                {schema.require_document && !anonymous && (
                                     <>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="requester_document_type">
-                                                Tipo de documento
+                                                {t('form.document.type')}
                                                 <Required />
                                             </Label>
                                             <NativeSelect
                                                 id="requester_document_type"
                                                 name="requester_document_type"
-                                                defaultValue="CC"
+                                                defaultValue={defaultDocumentType}
                                                 onChange={(e) =>
                                                     setRequesterDocType(
                                                         e.target.value,
@@ -322,7 +364,7 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="requester_document">
-                                                Número de documento
+                                                {t('form.document.number')}
                                                 <Required />
                                             </Label>
                                             <Input
@@ -347,15 +389,22 @@ export default function CreatePqrs({
 
                                 <div className="grid content-start gap-2">
                                     <Label htmlFor="requester_email">
-                                        Correo electrónico
-                                        <Required />
+                                        {t('form.email')}
+                                        {anonymous ? (
+                                            <span className="font-normal text-zinc-500">
+                                                {' '}
+                                                {t('form.optional')}
+                                            </span>
+                                        ) : (
+                                            <Required />
+                                        )}
                                     </Label>
                                     <Input
                                         id="requester_email"
                                         name="requester_email"
                                         type="email"
                                         autoComplete="email"
-                                        required
+                                        required={!anonymous}
                                         aria-invalid={!!errors.requester_email}
                                     />
                                     <InputError
@@ -364,15 +413,19 @@ export default function CreatePqrs({
                                 </div>
                                 <div className="grid content-start gap-2">
                                     <Label htmlFor="requester_phone">
-                                        Teléfono / celular
-                                        {schema.require_phone && <Required />}
+                                        {t('form.phone')}
+                                        {schema.require_phone && !anonymous && (
+                                            <Required />
+                                        )}
                                     </Label>
                                     <Input
                                         id="requester_phone"
                                         name="requester_phone"
                                         type="tel"
                                         autoComplete="tel"
-                                        required={schema.require_phone}
+                                        required={
+                                            schema.require_phone && !anonymous
+                                        }
                                         aria-invalid={!!errors.requester_phone}
                                     />
                                     <InputError
@@ -382,15 +435,15 @@ export default function CreatePqrs({
                             </div>
                         </PortalCard>
 
-                        {schema.health_data && (
+                        {showPatient && (
                             <PortalCard
                                 step={patientStep}
-                                title="Paciente o afectado"
-                                description="Si presentas la solicitud por un familiar u otra persona que recibió el servicio, registra aquí sus datos."
+                                title={t('form.patient.title')}
+                                description={t('form.patient.description')}
                             >
                                 <fieldset>
                                     <legend className="text-sm font-medium">
-                                        ¿Quién recibió el servicio?
+                                        {t('form.patient.who')}
                                         <Required />
                                     </legend>
                                     <div
@@ -400,13 +453,13 @@ export default function CreatePqrs({
                                         {[
                                             {
                                                 value: '1',
-                                                title: 'Yo',
-                                                text: 'Soy el paciente o la persona afectada.',
+                                                title: t('form.patient.me'),
+                                                text: t('form.patient.me_text'),
                                             },
                                             {
                                                 value: '0',
-                                                title: 'Otra persona',
-                                                text: 'Un familiar, un menor de edad o alguien a mi cargo.',
+                                                title: t('form.patient.other'),
+                                                text: t('form.patient.other_text'),
                                             },
                                         ].map((option) => (
                                             <label
@@ -446,14 +499,14 @@ export default function CreatePqrs({
                                     <div className="portal-expand mt-5 grid gap-5 sm:grid-cols-2">
                                         <div className="grid gap-2 sm:col-span-2">
                                             <Label htmlFor="affected_name">
-                                                Nombre completo del paciente
+                                                {t('form.patient.name')}
                                                 <Required />
                                             </Label>
                                             <Input
                                                 id="affected_name"
                                                 name="affected_name"
                                                 required
-                                                placeholder="Ej: Carlos Pérez"
+                                                placeholder={t('form.patient.name_placeholder')}
                                                 aria-invalid={
                                                     !!errors.affected_name
                                                 }
@@ -464,13 +517,13 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="affected_document_type">
-                                                Tipo de documento
+                                                {t('form.document.type')}
                                                 <Required />
                                             </Label>
                                             <NativeSelect
                                                 id="affected_document_type"
                                                 name="affected_document_type"
-                                                defaultValue="CC"
+                                                defaultValue={defaultDocumentType}
                                                 required
                                                 onChange={(e) =>
                                                     setAffectedDocType(
@@ -497,7 +550,7 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="affected_document">
-                                                Número de documento
+                                                {t('form.document.number')}
                                                 <Required />
                                             </Label>
                                             <Input
@@ -519,7 +572,7 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="affected_phone">
-                                                Teléfono del paciente
+                                                {t('form.patient.phone')}
                                             </Label>
                                             <Input
                                                 id="affected_phone"
@@ -535,7 +588,7 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2">
                                             <Label htmlFor="affected_email">
-                                                Correo del paciente
+                                                {t('form.patient.email')}
                                             </Label>
                                             <Input
                                                 id="affected_email"
@@ -551,13 +604,13 @@ export default function CreatePqrs({
                                         </div>
                                         <div className="grid content-start gap-2 sm:col-span-2">
                                             <Label htmlFor="requester_relationship">
-                                                Tu parentesco con el paciente
+                                                {t('form.patient.relationship')}
                                             </Label>
                                             <Input
                                                 id="requester_relationship"
                                                 name="requester_relationship"
                                                 maxLength={60}
-                                                placeholder="Ej: Hijo(a), madre, tutor"
+                                                placeholder={t('form.patient.relationship_placeholder')}
                                                 className="sm:max-w-sm"
                                                 aria-invalid={
                                                     !!errors.requester_relationship
@@ -575,20 +628,20 @@ export default function CreatePqrs({
                                 <div className="mt-5 grid gap-5 border-t pt-5 sm:grid-cols-2">
                                     <div className="grid content-start gap-2">
                                         <Label htmlFor="eps">
-                                            EPS del paciente
+                                            {t('form.health.eps')}
                                         </Label>
                                         <Input
                                             id="eps"
                                             name="eps"
                                             maxLength={120}
-                                            placeholder="Ej: Nueva EPS"
+                                            placeholder={t('form.health.eps_placeholder')}
                                             aria-invalid={!!errors.eps}
                                         />
                                         <InputError message={errors.eps} />
                                     </div>
                                     <div className="grid content-start gap-2">
                                         <Label htmlFor="health_regime">
-                                            Régimen
+                                            {t('form.health.regime')}
                                         </Label>
                                         <NativeSelect
                                             id="health_regime"
@@ -599,7 +652,7 @@ export default function CreatePqrs({
                                             }
                                         >
                                             <option value="">
-                                                Selecciona el régimen
+                                                {t('form.health.regime_placeholder')}
                                             </option>
                                             {healthRegimes.map((r) => (
                                                 <option
@@ -621,8 +674,8 @@ export default function CreatePqrs({
                         {schema.fields.length > 0 && (
                             <PortalCard
                                 step={fieldsStep}
-                                title="Información adicional"
-                                description="Estos datos nos ayudan a gestionar tu caso más rápido."
+                                title={t('form.extra.title')}
+                                description={t('form.extra.description')}
                             >
                                 <div className="grid gap-5 sm:grid-cols-2">
                                     {schema.fields.map((field) => (
@@ -641,8 +694,8 @@ export default function CreatePqrs({
 
                         <PortalCard
                             step={detailStep}
-                            title="Detalle de la solicitud"
-                            description="Describe de forma clara y completa los hechos."
+                            title={t('form.detail.title')}
+                            description={t('form.detail.description')}
                         >
                             <div className="grid gap-5">
                                 {(schema.services.length > 0 ||
@@ -651,7 +704,7 @@ export default function CreatePqrs({
                                         {schema.services.length > 0 && (
                                             <div className="grid content-start gap-2">
                                                 <Label htmlFor="service">
-                                                    Servicio recibido
+                                                    {t('form.service.label')}
                                                 </Label>
                                                 <NativeSelect
                                                     id="service"
@@ -662,7 +715,7 @@ export default function CreatePqrs({
                                                     }
                                                 >
                                                     <option value="">
-                                                        Selecciona un servicio
+                                                        {t('form.service.placeholder')}
                                                     </option>
                                                     {schema.services.map(
                                                         (service) => (
@@ -683,7 +736,7 @@ export default function CreatePqrs({
                                         {schema.health_data && (
                                             <div className="grid content-start gap-2">
                                                 <Label htmlFor="attended_on">
-                                                    Fecha de atención
+                                                    {t('form.health.attended_on')}
                                                 </Label>
                                                 <Input
                                                     id="attended_on"
@@ -703,7 +756,7 @@ export default function CreatePqrs({
                                 )}
                                 <div className="grid gap-2">
                                     <Label htmlFor="subject">
-                                        Asunto
+                                        {t('form.subject')}
                                         <Required />
                                     </Label>
                                     <Input
@@ -711,14 +764,14 @@ export default function CreatePqrs({
                                         name="subject"
                                         maxLength={200}
                                         required
-                                        placeholder="Resume tu solicitud en una frase"
+                                        placeholder={t('form.subject_placeholder')}
                                         aria-invalid={!!errors.subject}
                                     />
                                     <InputError message={errors.subject} />
                                 </div>
                                 <div className="grid gap-2">
                                     <Label htmlFor="description">
-                                        Descripción
+                                        {t('form.description')}
                                         <Required />
                                     </Label>
                                     <Textarea
@@ -728,7 +781,7 @@ export default function CreatePqrs({
                                         minLength={20}
                                         maxLength={5000}
                                         required
-                                        placeholder="¿Qué ocurrió? ¿Cuándo y dónde? ¿Qué esperas que hagamos?"
+                                        placeholder={t('form.description_placeholder')}
                                         aria-invalid={!!errors.description}
                                     />
                                     <InputError message={errors.description} />
@@ -737,10 +790,11 @@ export default function CreatePqrs({
                                 {schema.allow_attachments && (
                                     <div className="grid gap-2">
                                         <Label>
-                                            Adjuntos{' '}
+                                            {t('form.attachments.label')}{' '}
                                             <span className="font-normal text-zinc-500">
-                                                (opcional, máximo{' '}
-                                                {schema.max_attachments})
+                                                {t('form.attachments.max', {
+                                                    count: schema.max_attachments,
+                                                })}
                                             </span>
                                         </Label>
                                         <input
@@ -761,6 +815,7 @@ export default function CreatePqrs({
                                                     ),
                                                     attachmentRules,
                                                     schema.max_attachments,
+                                                    t,
                                                 );
                                                 setFileProblems(
                                                     picked.problems,
@@ -774,11 +829,12 @@ export default function CreatePqrs({
                                         >
                                             <Paperclip className="size-5 text-zinc-400 transition-transform duration-300 group-hover:-rotate-12 group-hover:text-(--brand)" />
                                             <span className="font-medium">
-                                                Haz clic para adjuntar archivos
+                                                {t('form.attachments.click')}
                                             </span>
                                             <span className="text-xs text-zinc-500">
                                                 {describeLimits(
                                                     attachmentRules,
+                                                    t,
                                                 )}
                                             </span>
                                         </label>
@@ -816,7 +872,9 @@ export default function CreatePqrs({
                                                                 );
                                                             }}
                                                             className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                                                            aria-label={`Quitar ${file.name}`}
+                                                            aria-label={t('form.attachments.remove', {
+                                                                name: file.name,
+                                                            })}
                                                         >
                                                             <X className="size-4" />
                                                         </button>
@@ -866,7 +924,7 @@ export default function CreatePqrs({
                                                 rel="noreferrer"
                                                 className="font-medium text-(--brand) underline"
                                             >
-                                                Ver política
+                                                {t('form.privacy.link')}
                                             </a>
                                         </>
                                     )}
@@ -878,7 +936,8 @@ export default function CreatePqrs({
                                 className="mt-2"
                             />
 
-                            {schema.health_data && (
+                            {/* Aviso de la Supersalud: solo aplica en Colombia. */}
+                            {schema.health_data && locale === 'es' && (
                                 <p className="mt-5 flex gap-2 rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600">
                                     <Info className="mt-px size-4 shrink-0 text-zinc-400" />
                                     <span>
@@ -924,9 +983,9 @@ export default function CreatePqrs({
 
                             <div className="mt-6 flex flex-col-reverse items-center justify-between gap-3 border-t pt-5 sm:flex-row">
                                 <p className="text-xs text-zinc-500">
-                                    Los campos marcados con{' '}
-                                    <span className="text-red-600">*</span> son
-                                    obligatorios.
+                                    {t('form.required_before')}{' '}
+                                    <span className="text-red-600">*</span>{' '}
+                                    {t('form.required_after')}
                                 </p>
                                 <Button
                                     type="submit"
@@ -939,7 +998,7 @@ export default function CreatePqrs({
                                     ) : (
                                         <Send className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                                     )}
-                                    Radicar solicitud
+                                    {t('form.submit')}
                                 </Button>
                             </div>
                         </PortalCard>
@@ -952,9 +1011,8 @@ export default function CreatePqrs({
 
 CreatePqrs.layout = {
     active: 'create',
-    title: 'Radicar una PQRS',
-    description:
-        'Completa el formulario. Al finalizar recibirás tu número de radicado.',
+    title: 'form.layout_title',
+    description: 'form.layout_description',
 };
 
 /**
@@ -962,5 +1020,8 @@ CreatePqrs.layout = {
  * letras y el NIT un guion antes del dígito de verificación.
  */
 function documentKeyboard(type: string): 'numeric' | 'text' {
-    return type === 'PA' || type === 'NIT' ? 'text' : 'numeric';
+    // Pasaporte, NIT y los documentos con letras de otros países.
+    return ['PA', 'NIT', 'RG', 'RNE', 'ID', 'DL', 'TAX'].includes(type)
+        ? 'text'
+        : 'numeric';
 }

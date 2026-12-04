@@ -31,7 +31,7 @@ class DashboardController extends Controller
         /** @return Builder<Pqrs> */
         $visible = fn (): Builder => Pqrs::query()->visibleTo($user);
 
-        // Se calcula en la base de datos (no se cargan miles de PQRS en memoria).
+        // Se calcula en la base de datos (no se cargan miles de PQRSF en memoria).
         $responded = $visible()->whereNotNull('responded_at');
         $respondedCount = (clone $responded)->count();
         $onTime = (clone $responded)
@@ -111,7 +111,7 @@ class DashboardController extends Controller
             ])
             ->all());
 
-        // PQRS radicadas antes de crear sedes: solo las ve el administrador.
+        // PQRSF radicadas antes de crear sedes: solo las ve el administrador.
         if ($ids === null && $rows->has('')) {
             $result[] = [
                 'id' => null,

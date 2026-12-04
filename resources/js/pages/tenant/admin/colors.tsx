@@ -76,7 +76,7 @@ export default function CompanyColors({ colors }: { colors: Colors }) {
                             <CardTitle>Panel administrativo</CardTitle>
                             <CardDescription>
                                 El menú lateral, los botones y el fondo del
-                                panel donde el equipo gestiona las PQRS.
+                                panel donde el equipo gestiona las PQRSF.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-5 sm:grid-cols-[1fr_1fr_auto]">
@@ -116,7 +116,7 @@ export default function CompanyColors({ colors }: { colors: Colors }) {
                             <CardTitle>Portal público</CardTitle>
                             <CardDescription>
                                 Los colores que ven los ciudadanos al radicar y
-                                consultar sus PQRS.
+                                consultar sus PQRSF.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-5 sm:grid-cols-[1fr_1fr_auto]">

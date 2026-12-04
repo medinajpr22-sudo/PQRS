@@ -107,6 +107,6 @@ export default function Login({ status, canResetPassword }: Props) {
 }
 
 Login.layout = {
-    title: 'Administración PQRS',
+    title: 'Administración PQRSF',
     description: 'Inicia sesión para continuar',
 };

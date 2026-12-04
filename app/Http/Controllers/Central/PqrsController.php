@@ -23,14 +23,14 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * PQRS de las empresas, vistas desde el panel del super administrador.
+ * PQRSF de las empresas, vistas desde el panel del super administrador.
  *
  * - La lista es de una empresa a la vez (cada empresa tiene su propia base
  *   de datos), con los mismos filtros que el panel de la empresa más la
  *   sede y el rango de fechas.
  * - La descarga en Excel puede ser de una empresa (con todos sus filtros)
  *   o de todas juntas (sin el filtro de sede: las sedes son de cada una).
- * - Eliminar es definitivo: se borran la PQRS, su historial y sus
+ * - Eliminar es definitivo: se borran la PQRSF, su historial y sus
  *   archivos. Por eso pide un motivo y queda registrado quién lo hizo
  *   (PqrsDeletion), sin guardar los datos del ciudadano.
  */
@@ -58,7 +58,7 @@ class PqrsController extends Controller
                 'pqrs' => $filters->apply(Pqrs::query())
                     ->with(['assignee:id,name', 'sede:id,name'])
                     ->latest('id')
-                    ->paginate(20)
+                    ->paginate(10)
                     ->withQueryString()
                     ->through(fn (Pqrs $p) => TenantPqrsController::listItem($p, $types)),
                 'types' => $types->map(fn ($t) => ['value' => $t['key'], 'label' => $t['label']])->values(),
@@ -106,16 +106,16 @@ class PqrsController extends Controller
         if ($all) {
             $selected = $tenants;
             $filters = $filters->withoutSede();
-            $name = 'PQRS todas las empresas';
+            $name = 'PQRSF todas las empresas';
         } else {
             // Una empresa que no existe (un enlace mal copiado) no descarga
-            // por error las PQRS de otra: responde 404.
+            // por error las PQRSF de otra: responde 404.
             $tenant = collect($tenants)->first(fn (Tenant $t) => $t->id === $request->query('empresa')) ?? abort(404);
             $selected = [$tenant];
-            $name = 'PQRS '.Str::slug($tenant->name);
+            $name = 'PQRSF '.Str::slug($tenant->name);
         }
 
-        Log::notice('PQRS descargadas en Excel (super administrador)', [
+        Log::notice('PQRSF descargadas en Excel (super administrador)', [
             'empresas' => $all ? 'todas' : $selected[0]->id,
             'usuario' => $request->user()->id,
             'filtros' => $filters->toArray(),
@@ -133,7 +133,7 @@ class PqrsController extends Controller
             'reason' => ['required', Rule::in(array_keys(self::REASONS))],
             'detail' => ['nullable', 'required_if:reason,otro', 'string', 'max:300'],
         ], [
-            'ids.required' => 'Selecciona al menos una PQRS.',
+            'ids.required' => 'Selecciona al menos una PQRSF.',
             'detail.required_if' => 'Cuenta brevemente el motivo.',
         ], [
             'reason' => 'motivo',
@@ -183,7 +183,7 @@ class PqrsController extends Controller
             ]);
         }
 
-        Log::notice('PQRS eliminadas por un super administrador', [
+        Log::notice('PQRSF eliminadas por un super administrador', [
             'empresa' => $tenant->id,
             'radicados' => array_column($deleted, 'radicado'),
             'motivo' => $data['reason'],
@@ -193,9 +193,9 @@ class PqrsController extends Controller
         $count = count($deleted);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => match ($count) {
-            0 => 'Esas PQRS ya no existían.',
-            1 => "Se eliminó la PQRS {$deleted[0]['radicado']}.",
-            default => "Se eliminaron {$count} PQRS.",
+            0 => 'Esas PQRSF ya no existían.',
+            1 => "Se eliminó la PQRSF {$deleted[0]['radicado']}.",
+            default => "Se eliminaron {$count} PQRSF.",
         }]);
 
         return back();

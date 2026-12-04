@@ -126,7 +126,7 @@ class TestMailCommand extends Command
                 $tenant->run(fn () => Notification::route('mail', $to)->notifyNow(new MailPreviewNotification($tenant)));
             } else {
                 Mail::raw(
-                    'Este es un correo de prueba de la plataforma de PQRS. Si lo recibiste, el envío de correos funciona.',
+                    'Este es un correo de prueba de la plataforma de PQRSF. Si lo recibiste, el envío de correos funciona.',
                     fn ($message) => $message->to($to)->subject('Prueba de correo · '.config('app.name')),
                 );
             }

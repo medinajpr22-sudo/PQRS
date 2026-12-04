@@ -23,6 +23,8 @@ import tenants from '@/routes/tenants';
 type Props = {
     plans: string[];
     baseDomain: string;
+    /** Idiomas del portal público. */
+    locales?: { value: string; label: string }[];
 };
 
 function slugify(value: string): string {
@@ -54,7 +56,11 @@ function prefixFrom(value: string): string {
     return prefix.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-export default function CreateTenant({ plans, baseDomain }: Props) {
+export default function CreateTenant({
+    plans,
+    baseDomain,
+    locales = [],
+}: Props) {
     const [name, setName] = useState('');
     const [subdomain, setSubdomain] = useState('');
     const [subdomainTouched, setSubdomainTouched] = useState(false);
@@ -72,7 +78,7 @@ export default function CreateTenant({ plans, baseDomain }: Props) {
             <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Nueva empresa"
-                    description="Se creará su base de datos, su portal PQRS y un usuario administrador."
+                    description="Se creará su base de datos, su portal PQRSF y un usuario administrador."
                 />
 
                 <Form {...TenantController.store.form()} className="space-y-6">
@@ -158,6 +164,30 @@ export default function CreateTenant({ plans, baseDomain }: Props) {
                                         </NativeSelect>
                                         <InputError message={errors.plan} />
                                     </div>
+                                    {locales.length > 0 && (
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="locale">
+                                                Idioma del portal
+                                            </Label>
+                                            <NativeSelect
+                                                id="locale"
+                                                name="locale"
+                                                defaultValue="es"
+                                            >
+                                                {locales.map((l) => (
+                                                    <option
+                                                        key={l.value}
+                                                        value={l.value}
+                                                    >
+                                                        {l.label}
+                                                    </option>
+                                                ))}
+                                            </NativeSelect>
+                                            <InputError
+                                                message={errors.locale}
+                                            />
+                                        </div>
+                                    )}
                                     <div className="grid gap-2">
                                         <Label htmlFor="email">
                                             Correo de contacto
@@ -181,7 +211,7 @@ export default function CreateTenant({ plans, baseDomain }: Props) {
                                 <CardHeader>
                                     <CardTitle className="flex items-center gap-2">
                                         <Globe className="size-4" />
-                                        Portal PQRS
+                                        Portal PQRSF
                                     </CardTitle>
                                     <CardDescription>
                                         El subdominio también es el
@@ -294,7 +324,7 @@ export default function CreateTenant({ plans, baseDomain }: Props) {
                                             {subdomain || 'mi-empresa'}.
                                             {baseDomain}/admin
                                         </span>{' '}
-                                        para gestionar sus PQRS.
+                                        para gestionar sus PQRSF.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="grid gap-5 sm:grid-cols-3">

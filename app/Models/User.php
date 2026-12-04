@@ -84,7 +84,7 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
-     * Sedes cuyas PQRS puede ver. `null` significa «todas» (administrador).
+     * Sedes cuyas PQRSF puede ver. `null` significa «todas» (administrador).
      *
      * @return list<int>|null
      */
@@ -98,7 +98,7 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
-     * ¿Puede ver y gestionar las PQRS de esta sede? Las PQRS sin sede (las
+     * ¿Puede ver y gestionar las PQRSF de esta sede? Las PQRSF sin sede (las
      * radicadas antes de crear sedes) solo las ven los administradores.
      */
     public function canAccessSede(?int $sedeId): bool
@@ -109,7 +109,7 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
-     * PQRS de las que es responsable (solo dentro de un tenant).
+     * PQRSF de las que es responsable (solo dentro de un tenant).
      *
      * @return HasMany<Pqrs, $this>
      */

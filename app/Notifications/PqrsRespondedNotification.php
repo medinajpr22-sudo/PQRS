@@ -20,15 +20,18 @@ class PqrsRespondedNotification extends QueuedMailNotification
     public function __construct(public Pqrs $pqrs, public PqrsActivity $activity, public Tenant $tenant)
     {
         $this->afterCommit();
+        // En el idioma del portal de la empresa, aunque la respuesta se
+        // envíe desde el panel (que está en español).
+        $this->locale($tenant->locale());
     }
 
     public function toMail(object $notifiable): MailMessage
     {
         $note = null;
         $mail = $this->newMessage($this->tenant, replyToCompany: true)
-            ->subject("Respuesta a tu solicitud {$this->pqrs->radicado}")
-            ->greeting('Hola '.MailText::inert($this->pqrs->requester_name).',')
-            ->line('Ya tenemos respuesta para tu solicitud. Esto es lo que nuestro equipo te responde:');
+            ->subject(__('portal.mail.responded.subject', ['radicado' => $this->pqrs->radicado]))
+            ->greeting($this->pqrs->is_anonymous ? __('portal.mail.hello_generic') : __('portal.mail.hello', ['name' => MailText::inert($this->pqrs->requester_name)]))
+            ->line(__('portal.mail.responded.intro'));
 
         $files = $this->activity->attachments()->get();
 
@@ -46,23 +49,23 @@ class PqrsRespondedNotification extends QueuedMailNotification
                     $mail->attach($disk->path($file->path), array_filter(['as' => $file->original_name, 'mime' => $file->mime_type]));
                 }
 
-                $note = 'Adjuntamos '.($files->count() === 1 ? 'el archivo' : 'los archivos').' de la respuesta.';
+                $note = __($files->count() === 1 ? 'portal.mail.responded.attached_one' : 'portal.mail.responded.attached_many');
             } else {
-                $note = 'La respuesta incluye archivos adjuntos: puedes descargarlos al consultar tu radicado.';
+                $note = __('portal.mail.responded.attached_portal');
             }
         }
 
         return $mail
             ->markdown('notifications::email', [
                 'details' => [
-                    'Radicado' => $this->pqrs->radicado,
-                    'Asunto' => MailText::inert($this->pqrs->subject),
+                    __('portal.mail.responded.radicado') => $this->pqrs->radicado,
+                    __('portal.mail.responded.subject_label') => MailText::inert($this->pqrs->subject),
                 ],
                 'quote' => (string) $this->activity->body,
                 'quoteNote' => $note,
             ])
-            ->action('Consultar mi solicitud', $this->tenant->portalUrl().'/consultar?radicado='.urlencode($this->pqrs->radicado))
-            ->line('Si tienes alguna duda sobre esta respuesta, puedes radicar una nueva solicitud en nuestro portal.')
-            ->salutation("Atentamente,\n{$this->tenant->name}");
+            ->action(__('portal.mail.responded.action'), $this->tenant->portalUrl().'/consultar?radicado='.urlencode($this->pqrs->radicado))
+            ->line(__('portal.mail.responded.outro'))
+            ->salutation(__('portal.mail.regards')."\n{$this->tenant->name}");
     }
 }

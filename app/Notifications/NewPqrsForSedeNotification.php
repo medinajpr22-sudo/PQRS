@@ -10,7 +10,7 @@ use App\Support\MailText;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
- * Aviso a los agentes de una sede cuando les llega una PQRS nueva o
+ * Aviso a los agentes de una sede cuando les llega una PQRSF nueva o
  * trasladada. Se envía por cola, con reintentos.
  */
 class NewPqrsForSedeNotification extends QueuedMailNotification
@@ -38,7 +38,7 @@ class NewPqrsForSedeNotification extends QueuedMailNotification
 
         return $this->newMessage($this->tenant)
             ->subject(($vital ? '[Riesgo vital] ' : '')
-                ."Nueva PQRS {$pqrs->radicado}".($sede ? " · sede {$sede}" : ''))
+                ."Nueva PQRSF {$pqrs->radicado}".($sede ? " · sede {$sede}" : ''))
             ->greeting('Hola '.($notifiable->name ?? '').',')
             ->line(match (true) {
                 $this->movedBy !== null => "{$this->movedBy->name} trasladó esta solicitud a la sede {$sede}.",

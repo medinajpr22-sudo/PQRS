@@ -2,18 +2,25 @@ import { Link } from '@inertiajs/react';
 import { ExternalLink, FilePlus2, Home, Search } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { enterDelay } from '@/components/portal/reveal';
+import { useLocale, useT } from '@/i18n';
+import type { MessageKey } from '@/i18n';
 import { readableTextColor } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { TenantTheme } from '@/types';
 
 type NavKey = 'home' | 'create' | 'track';
 
-const NAV: { key: NavKey; label: string; href: string; icon: typeof Home }[] = [
-    { key: 'home', label: 'Inicio', href: '/', icon: Home },
-    { key: 'create', label: 'Radicar PQRS', href: '/radicar', icon: FilePlus2 },
+const NAV: {
+    key: NavKey;
+    labelKey: MessageKey;
+    href: string;
+    icon: typeof Home;
+}[] = [
+    { key: 'home', labelKey: 'nav.home', href: '/', icon: Home },
+    { key: 'create', labelKey: 'nav.create', href: '/radicar', icon: FilePlus2 },
     {
         key: 'track',
-        label: 'Consultar estado',
+        labelKey: 'nav.track',
         href: '/consultar',
         icon: Search,
     },
@@ -88,6 +95,12 @@ function NavLink({
     );
 }
 
+function NavText({ item }: { item: (typeof NAV)[number] }) {
+    const t = useT();
+
+    return <>{t(item.labelKey)}</>;
+}
+
 function Logo({
     theme,
     tenantName,
@@ -138,6 +151,9 @@ function FooterContent({
     preview?: boolean;
     className?: string;
 }) {
+    const t = useT();
+    const locale = useLocale();
+
     return (
         <div className={cn('space-y-3 text-sm', className)}>
             <p className="font-semibold">{tenantName}</p>
@@ -154,18 +170,20 @@ function FooterContent({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 hover:underline"
                     >
-                        Sitio web <ExternalLink className="size-3" />
+                        {t('footer.website')}{' '}
+                        <ExternalLink className="size-3" />
                     </a>
                 )}
                 {preview ? (
-                    <span>Acceso del personal</span>
+                    <span>{t('footer.staff')}</span>
                 ) : (
                     <a href="/admin/login" className="hover:underline">
-                        Acceso del personal
+                        {t('footer.staff')}
                     </a>
                 )}
             </div>
-            <VigiladoSupersalud />
+            {/* Sello de la Supersalud: solo aplica en Colombia. */}
+            {locale === 'es' && <VigiladoSupersalud />}
         </div>
     );
 }
@@ -187,6 +205,12 @@ function VigiladoSupersalud() {
             />
         </span>
     );
+}
+
+function FooterSystem() {
+    const t = useT();
+
+    return <>{t('footer.system')}</>;
 }
 
 function screenHeight(preview?: boolean): string {
@@ -254,21 +278,21 @@ function SaludLayout({
                                     preview={preview}
                                     className="rounded-full px-4 py-2 text-sm font-medium text-white/75 transition-colors hover:text-white data-active:bg-(--brand) data-active:text-(--brand-fg)"
                                 >
-                                    {item.label}
+                                    <NavText item={item} />
                                 </NavLink>
                             ))}
                         </nav>
                     </div>
                     <div className="pt-10 pb-24 md:pt-14">
                         <h1
-                            key={title ?? 'home'}
+                            key={`title-${title ?? 'home'}`}
                             className="portal-enter max-w-3xl text-4xl leading-tight font-bold md:text-5xl"
                         >
                             {title ?? theme.hero_title}
                         </h1>
                         {(description ?? theme.hero_subtitle) && (
                             <p
-                                key={title ?? 'home'}
+                                key={`desc-${title ?? 'home'}`}
                                 style={enterDelay(120)}
                                 className="portal-enter mt-4 max-w-2xl text-base text-white/80 md:text-lg"
                             >
@@ -298,7 +322,7 @@ function SaludLayout({
                         className="flex flex-col items-center gap-1 py-2 text-[11px] text-zinc-500 data-active:text-(--brand)"
                     >
                         <item.icon className="size-5" />
-                        {item.label}
+                        <NavText item={item} />
                     </NavLink>
                 ))}
             </nav>
@@ -354,7 +378,7 @@ function CorporateLayout({
                                 preview={preview}
                                 className="rounded-md px-3 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 data-active:text-(--brand)"
                             >
-                                {item.label}
+                                <NavText item={item} />
                             </NavLink>
                         ))}
                     </nav>
@@ -373,14 +397,14 @@ function CorporateLayout({
                 <div className="relative mx-auto max-w-6xl px-4 pt-12 pb-24 sm:px-6 md:pt-16">
                     <span className="mb-4 inline-block h-1 w-12 rounded-full bg-(--brand-accent)" />
                     <h1
-                        key={title ?? 'home'}
+                        key={`title-${title ?? 'home'}`}
                         className="portal-enter max-w-3xl text-3xl font-bold tracking-tight md:text-4xl"
                     >
                         {title ?? theme.hero_title}
                     </h1>
                     {(description ?? theme.hero_subtitle) && (
                         <p
-                            key={title ?? 'home'}
+                            key={`desc-${title ?? 'home'}`}
                             style={enterDelay(120)}
                             className="portal-enter mt-3 max-w-2xl text-base opacity-90 md:text-lg"
                         >
@@ -409,7 +433,7 @@ function CorporateLayout({
                         className="flex flex-col items-center gap-1 py-2 text-[11px] text-zinc-500 data-active:text-(--brand)"
                     >
                         <item.icon className="size-5" />
-                        {item.label}
+                        <NavText item={item} />
                     </NavLink>
                 ))}
             </nav>
@@ -422,7 +446,7 @@ function CorporateLayout({
                         preview={preview}
                     />
                     <p className="self-end text-xs text-zinc-400">
-                        Sistema de PQRS · Ley 1755 de 2015
+                        <FooterSystem />
                     </p>
                 </div>
             </footer>
@@ -479,14 +503,14 @@ function ModernLayout({
 
                     <div>
                         <h1
-                            key={title ?? 'home'}
+                            key={`title-${title ?? 'home'}`}
                             className="portal-enter text-3xl leading-tight font-bold tracking-tight lg:text-4xl"
                         >
                             {title ?? theme.hero_title}
                         </h1>
                         {(description ?? theme.hero_subtitle) && (
                             <p
-                                key={title ?? 'home'}
+                                key={`desc-${title ?? 'home'}`}
                                 style={enterDelay(120)}
                                 className="portal-enter mt-4 text-base opacity-90"
                             >
@@ -505,7 +529,7 @@ function ModernLayout({
                                 className="flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors hover:bg-white/15 data-active:bg-white data-active:text-zinc-900 data-active:shadow-sm"
                             >
                                 <item.icon className="size-4" />
-                                {item.label}
+                                <NavText item={item} />
                             </NavLink>
                         ))}
                     </nav>
@@ -573,20 +597,20 @@ function MinimalLayout({
                             preview={preview}
                             className="rounded-full px-4 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-900 data-active:bg-white data-active:text-(--brand) data-active:shadow-sm"
                         >
-                            {item.label}
+                            <NavText item={item} />
                         </NavLink>
                     ))}
                 </nav>
                 <div className="pt-4">
                     <h1
-                        key={title ?? 'home'}
+                        key={`title-${title ?? 'home'}`}
                         className="portal-enter text-2xl font-semibold tracking-tight md:text-3xl"
                     >
                         {title ?? theme.hero_title}
                     </h1>
                     {(description ?? theme.hero_subtitle) && (
                         <p
-                            key={title ?? 'home'}
+                            key={`desc-${title ?? 'home'}`}
                             style={enterDelay(120)}
                             className="portal-enter mx-auto mt-2 max-w-xl text-zinc-500"
                         >

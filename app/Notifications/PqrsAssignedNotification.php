@@ -10,7 +10,7 @@ use App\Support\MailText;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
- * Aviso al agente o administrador cuando le asignan una PQRS.
+ * Aviso al agente o administrador cuando le asignan una PQRSF.
  */
 class PqrsAssignedNotification extends QueuedMailNotification
 {

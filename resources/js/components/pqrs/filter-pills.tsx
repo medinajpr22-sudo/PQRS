@@ -7,7 +7,7 @@ export type PillOption<T> = {
 };
 
 /**
- * Filtros en forma de píldora (p. ej. «Todas 12 · Mis PQRS 3»). La activa
+ * Filtros en forma de píldora (p. ej. «Todas 12 · Mis PQRSF 3»). La activa
  * toma el color del menú del panel.
  */
 export function FilterPills<T extends string | null>({

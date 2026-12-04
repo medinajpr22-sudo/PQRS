@@ -75,7 +75,7 @@ export default function Dashboard({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Resumen de la plataforma"
-                    description="Actividad PQRS consolidada de todas las empresas."
+                    description="Actividad PQRSF consolidada de todas las empresas."
                     actions={
                         <Button asChild>
                             <Link href={tenants.create()}>
@@ -94,7 +94,7 @@ export default function Dashboard({
                         icon={Building2}
                     />
                     <StatCard
-                        label="PQRS totales"
+                        label="PQRSF totales"
                         value={formatNumber(totals.pqrs)}
                         hint={`${formatNumber(totals.this_month)} radicadas este mes`}
                         icon={Inbox}
@@ -118,14 +118,14 @@ export default function Dashboard({
                 <div className="grid gap-4 lg:grid-cols-5">
                     <Card className="lg:col-span-3">
                         <CardHeader>
-                            <CardTitle>PQRS radicadas por mes</CardTitle>
+                            <CardTitle>PQRSF radicadas por mes</CardTitle>
                             <CardDescription>
                                 Últimos 6 meses, todas las empresas
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
                             <ColumnChart
-                                caption="PQRS radicadas por mes"
+                                caption="PQRSF radicadas por mes"
                                 data={months.map((m, i) => ({
                                     label: formatMonth(m),
                                     value: monthly[i] ?? 0,

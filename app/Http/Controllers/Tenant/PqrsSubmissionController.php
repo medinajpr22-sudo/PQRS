@@ -31,11 +31,13 @@ class PqrsSubmissionController extends Controller
                 ...$schema,
                 'types' => collect($schema['types'])->where('enabled', true)->values(),
             ],
-            'documentTypes' => collect(PqrsFormRules::DOCUMENT_TYPES)->map(fn ($label, $value) => compact('value', 'label'))->values(),
+            // Documentos del país de la empresa (según su idioma).
+            'documentTypes' => PqrsFormRules::options(PqrsFormRules::documentTypes()),
+            'defaultDocumentType' => __('portal.documents.default'),
             'attachmentRules' => UploadLimits::forFrontend(),
             'initialType' => is_string($tipo = $request->query('tipo')) ? $tipo : null,
-            'patientDocumentTypes' => collect(PqrsFormRules::PATIENT_DOCUMENT_TYPES)->map(fn ($label, $value) => compact('value', 'label'))->values(),
-            'healthRegimes' => collect(PqrsFormRules::HEALTH_REGIMES)->map(fn ($label, $value) => compact('value', 'label'))->values(),
+            'patientDocumentTypes' => PqrsFormRules::options(PqrsFormRules::patientDocumentTypes()),
+            'healthRegimes' => PqrsFormRules::options(PqrsFormRules::healthRegimes()),
             'riskLevels' => ! empty($schema['risk_levels']) ? RiskLevel::options() : [],
             'initialRisk' => is_string($riesgo = $request->query('riesgo')) ? RiskLevel::tryFrom($riesgo)?->value : null,
             // Si la empresa tiene sedes, el ciudadano elige a cuál dirige su solicitud.
@@ -66,7 +68,7 @@ class PqrsSubmissionController extends Controller
         // llenan formularios en masa escriben en todos los campos.
         if (filled($request->input('website'))) {
             throw ValidationException::withMessages([
-                'altcha' => 'No pudimos verificar que no eres un robot. Recarga la página e inténtalo de nuevo.',
+                'altcha' => __('portal.validation.robot'),
             ]);
         }
 
@@ -77,7 +79,7 @@ class PqrsSubmissionController extends Controller
         if ($captcha->enabled()) {
             $rules['altcha'] = ['required', function (string $attribute, mixed $value, Closure $fail) use ($captcha) {
                 if (! $captcha->verify($value)) {
-                    $fail('La verificación venció o no es válida. Marca de nuevo «No soy un robot».');
+                    $fail(__('portal.validation.captcha_invalid'));
                 }
             }];
         }
@@ -85,9 +87,9 @@ class PqrsSubmissionController extends Controller
         $data = $request->validate(
             $rules,
             [
-                'altcha.required' => 'Marca la casilla «No soy un robot».',
-                'requester_is_affected.required' => 'Indica quién recibió el servicio.',
-                'attended_on.before_or_equal' => 'La fecha de atención no puede ser posterior a hoy.',
+                'altcha.required' => __('portal.validation.captcha_required'),
+                'requester_is_affected.required' => __('portal.validation.affected_required'),
+                'attended_on.before_or_equal' => __('portal.validation.attended_future'),
                 ...PqrsFormRules::emailMessages(),
                 ...UploadLimits::messages('attachments', (int) $schema['max_attachments']),
             ],
@@ -98,7 +100,7 @@ class PqrsSubmissionController extends Controller
         // puede corregir otros campos sin repetir la verificación.
         if ($captcha->enabled() && ! $captcha->consume($request->input('altcha'))) {
             throw ValidationException::withMessages([
-                'altcha' => 'Esta verificación ya se usó. Marca de nuevo «No soy un robot».',
+                'altcha' => __('portal.validation.captcha_used'),
             ]);
         }
 
@@ -116,6 +118,9 @@ class PqrsSubmissionController extends Controller
             'risk' => $pqrs->risk_level?->label(),
             'subject' => $pqrs->subject,
             'email' => $pqrs->requester_email,
+            'anonymous' => $pqrs->is_anonymous,
+            // Solo existe si no dejó correo: con él consulta el estado.
+            'tracking_code' => $pqrs->tracking_code,
             // Si ya se le enviaron varios acuses hoy, este no sale por correo.
             'emailed' => $service->acknowledged,
             'created_at' => $pqrs->created_at,

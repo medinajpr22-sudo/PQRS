@@ -17,28 +17,32 @@ class PqrsReceivedNotification extends QueuedMailNotification
     public function __construct(public Pqrs $pqrs, public Tenant $tenant)
     {
         $this->afterCommit();
+        // En el idioma del portal de la empresa.
+        $this->locale($tenant->locale());
     }
 
     public function toMail(object $notifiable): MailMessage
     {
         $pqrs = $this->pqrs->loadMissing('sede');
 
+        $date = fn ($d) => $d?->locale(app()->getLocale())->isoFormat('LL');
+
         return $this->newMessage($this->tenant, replyToCompany: true)
-            ->subject("Radicado {$pqrs->radicado} – Hemos recibido tu solicitud")
-            ->greeting('Hola '.MailText::inert($pqrs->requester_name).',')
-            ->line('Recibimos tu solicitud y ya está en manos de nuestro equipo. Guarda este número: con él puedes consultar su estado en cualquier momento.')
+            ->subject(__('portal.mail.received.subject', ['radicado' => $pqrs->radicado]))
+            ->greeting($pqrs->is_anonymous ? __('portal.mail.hello_generic') : __('portal.mail.hello', ['name' => MailText::inert($pqrs->requester_name)]))
+            ->line(__('portal.mail.received.intro'))
             ->markdown('notifications::email', [
-                'highlight' => ['label' => 'Número de radicado', 'value' => $pqrs->radicado],
+                'highlight' => ['label' => __('portal.mail.received.radicado'), 'value' => $pqrs->radicado],
                 'details' => [
-                    'Tipo' => $this->tenant->pqrsTypeLabel($pqrs->type).($pqrs->risk_level ? ' · '.$pqrs->risk_level->label() : ''),
-                    'Sede' => $pqrs->sede?->name,
-                    'Asunto' => MailText::inert($pqrs->subject),
-                    'Radicada el' => $pqrs->created_at->translatedFormat('j \\d\\e F \\d\\e Y'),
-                    'Respuesta a más tardar' => $pqrs->due_at?->translatedFormat('j \\d\\e F \\d\\e Y'),
+                    __('portal.mail.received.type') => $this->tenant->pqrsTypeLabel($pqrs->type).($pqrs->risk_level ? ' · '.$pqrs->risk_level->label() : ''),
+                    __('portal.mail.received.sede') => $pqrs->sede?->name,
+                    __('portal.mail.received.subject_label') => MailText::inert($pqrs->subject),
+                    __('portal.mail.received.created') => $date($pqrs->created_at),
+                    __('portal.mail.received.due') => $date($pqrs->due_at),
                 ],
             ])
-            ->action('Consultar estado', $this->tenant->portalUrl().'/consultar?radicado='.urlencode($pqrs->radicado))
-            ->line('Te avisaremos por este mismo medio cuando tengamos una respuesta.')
-            ->salutation("Atentamente,\n{$this->tenant->name}");
+            ->action(__('portal.mail.received.action'), $this->tenant->portalUrl().'/consultar?radicado='.urlencode($pqrs->radicado))
+            ->line(__('portal.mail.received.outro'))
+            ->salutation(__('portal.mail.regards')."\n{$this->tenant->name}");
     }
 }

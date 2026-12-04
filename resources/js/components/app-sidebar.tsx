@@ -45,7 +45,7 @@ const companyItems: NavItem[] = [
         icon: PlusCircle,
     },
     {
-        title: 'PQRS',
+        title: 'PQRSF',
         href: pqrs.index(),
         icon: Inbox,
     },
@@ -65,7 +65,7 @@ export function AppSidebar() {
             <SidebarHeader className="p-3">
                 <Link href={dashboard()} prefetch>
                     <PanelBrand
-                        name="Portal PQRS"
+                        name="Portal PQRSF"
                         tag="Administración"
                         iconUrl={PLATFORM_ICON}
                         className="group-data-[collapsible=icon]:hidden"

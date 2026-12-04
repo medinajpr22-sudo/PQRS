@@ -15,7 +15,7 @@ use Inertia\Response;
  * Sedes de la empresa (solo el administrador de empresa).
  *
  * Las sedes no se borran: se desactivan. Una sede inactiva ya no aparece
- * en el formulario público, pero sus PQRS y sus agentes se conservan.
+ * en el formulario público, pero sus PQRSF y sus agentes se conservan.
  */
 class SedeController extends Controller
 {

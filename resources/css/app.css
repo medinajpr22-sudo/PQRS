@@ -105,9 +105,11 @@
     --sidebar-foreground: var(--panel-fg);
     --sidebar-primary: var(--panel-accent);
     --sidebar-primary-foreground: var(--panel-accent-fg);
-    /* Opción activa: «píldora» con el color de texto del menú. */
-    --sidebar-accent: var(--panel-fg);
-    --sidebar-accent-foreground: var(--panel);
+    /* Opción activa del menú: píldora clara con texto del color del panel
+       (oscurecido). Antes usaba el color del texto del panel, que en paneles
+       claros (naranja, amarillo…) salía casi negro. */
+    --sidebar-accent: color-mix(in oklab, white 94%, var(--panel));
+    --sidebar-accent-foreground: color-mix(in oklab, var(--panel) 70%, black);
     --sidebar-border: color-mix(in oklab, var(--panel-fg) 16%, transparent);
     --sidebar-ring: var(--panel-accent);
 }

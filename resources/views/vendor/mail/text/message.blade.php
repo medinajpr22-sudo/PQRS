@@ -22,7 +22,7 @@
     {{-- Pie --}}
     <x-slot:footer>
         <x-mail::footer>
-            {{ $brand['name'] }} · Sistema de atención de PQRS. Este es un mensaje automático de la plataforma de atención de PQRS.
+            {{ $brand['name'] }} · {{ __('portal.mail.footer_system') }}. {{ __('portal.mail.footer_auto') }}
         </x-mail::footer>
     </x-slot:footer>
 </x-mail::layout>

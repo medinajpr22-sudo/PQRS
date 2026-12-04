@@ -3,6 +3,7 @@ import { CheckCircle2, Copy, Printer, Search } from 'lucide-react';
 import { PortalCard } from '@/components/portal/portal-card';
 import { Button } from '@/components/ui/button';
 import { useClipboard } from '@/hooks/use-clipboard';
+import { useT } from '@/i18n';
 import { formatDateTime, formatLongDate } from '@/lib/format';
 
 type Props = {
@@ -12,7 +13,11 @@ type Props = {
         sede: string | null;
         risk: string | null;
         subject: string;
-        email: string;
+        /** Nulo si fue anónima y no dejó correo. */
+        email: string | null;
+        anonymous?: boolean;
+        /** Código para consultar el estado cuando no hay correo. */
+        tracking_code?: string | null;
         /** Falso si hoy ya se enviaron varios acuses a ese correo. */
         emailed: boolean;
         created_at: string;
@@ -23,23 +28,28 @@ type Props = {
 
 export default function Receipt({ receipt }: Props) {
     const [copied, copy] = useClipboard();
+    const t = useT();
 
     return (
         <>
-            <Head title={`Radicado ${receipt.radicado}`} />
+            <Head title={t('common.radicado_title', { radicado: receipt.radicado })} />
 
             <PortalCard className="mx-auto max-w-2xl text-center">
                 <span className="portal-pop mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                     <CheckCircle2 className="portal-check size-9" />
                 </span>
                 <h2 className="mt-4 text-2xl font-bold tracking-tight">
-                    ¡Tu solicitud fue radicada!
+                    {t('receipt.title')}
                 </h2>
                 <p className="mt-1 text-sm text-zinc-500">
-                    Guarda este número para consultar el estado de tu solicitud.{' '}
-                    {receipt.emailed ? (
+                    {t('receipt.keep_number')}{' '}
+                    {!receipt.email ? (
                         <>
-                            También lo enviamos a{' '}
+                            {t('receipt.no_email')}
+                        </>
+                    ) : receipt.emailed ? (
+                        <>
+                            {t('receipt.emailed')}{' '}
                             <strong className="text-zinc-700">
                                 {receipt.email}
                             </strong>
@@ -47,19 +57,18 @@ export default function Receipt({ receipt }: Props) {
                         </>
                     ) : (
                         <>
-                            Esta vez no lo enviamos por correo, porque hoy ya
-                            enviamos varios a{' '}
+                            {t('receipt.not_emailed_before')}{' '}
                             <strong className="text-zinc-700">
                                 {receipt.email}
                             </strong>
-                            : anótalo o tómale una foto.
+                            {t('receipt.not_emailed_after')}
                         </>
                     )}
                 </p>
 
                 <div className="mx-auto mt-6 w-fit rounded-2xl border-2 border-dashed border-(--brand) bg-(--brand-soft) px-8 py-5">
                     <p className="text-xs font-medium tracking-wider text-zinc-500 uppercase">
-                        Número de radicado
+                        {t('common.radicado_number')}
                     </p>
                     <p className="mt-1 font-mono text-3xl font-bold tracking-wider text-(--brand)">
                         {receipt.radicado}
@@ -70,28 +79,40 @@ export default function Receipt({ receipt }: Props) {
                         className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-900 print:hidden"
                     >
                         <Copy className="size-3.5" />
-                        {copied ? '¡Copiado!' : 'Copiar'}
+                        {copied ? t('receipt.copied') : t('receipt.copy')}
                     </button>
+                    {receipt.tracking_code && (
+                        <>
+                            <p className="mt-4 text-xs font-medium tracking-wider text-zinc-500 uppercase">
+                                {t('receipt.tracking_code')}
+                            </p>
+                            <p className="mt-1 font-mono text-xl font-bold tracking-widest text-zinc-800">
+                                {receipt.tracking_code}
+                            </p>
+                        </>
+                    )}
                 </div>
 
                 <dl className="mt-8 grid gap-4 text-left text-sm sm:grid-cols-2">
-                    <Item label="Tipo de solicitud" value={receipt.type} />
-                    {receipt.sede && <Item label="Sede" value={receipt.sede} />}
+                    <Item label={t('receipt.type')} value={receipt.type} />
+                    {receipt.sede && (
+                        <Item label={t('receipt.sede')} value={receipt.sede} />
+                    )}
                     {receipt.risk && (
-                        <Item label="Nivel de riesgo" value={receipt.risk} />
+                        <Item label={t('receipt.risk')} value={receipt.risk} />
                     )}
                     <Item
-                        label="Fecha de radicación"
+                        label={t('receipt.created')}
                         value={formatDateTime(receipt.created_at)}
                     />
                     <Item
-                        label="Asunto"
+                        label={t('receipt.subject')}
                         value={receipt.subject}
                         className="sm:col-span-2"
                     />
                     <Item
-                        label="Fecha máxima de respuesta"
-                        value={`${formatLongDate(receipt.due_at)}${receipt.sla_days ? ` (${receipt.sla_days} días hábiles)` : ''}`}
+                        label={t('common.due_date')}
+                        value={`${formatLongDate(receipt.due_at)}${receipt.sla_days ? ` (${t('common.business_days', { days: receipt.sla_days })})` : ''}`}
                         className="sm:col-span-2"
                     />
                 </dl>
@@ -100,15 +121,15 @@ export default function Receipt({ receipt }: Props) {
                     <Button asChild>
                         <Link href="/consultar">
                             <Search />
-                            Consultar estado
+                            {t('nav.track')}
                         </Link>
                     </Button>
                     <Button variant="outline" onClick={() => window.print()}>
                         <Printer />
-                        Imprimir comprobante
+                        {t('receipt.print')}
                     </Button>
                     <Button variant="ghost" asChild>
-                        <Link href="/">Volver al inicio</Link>
+                        <Link href="/">{t('receipt.back_home')}</Link>
                     </Button>
                 </div>
             </PortalCard>
@@ -135,6 +156,6 @@ function Item({
 
 Receipt.layout = {
     active: 'create',
-    title: 'Solicitud radicada',
-    description: 'Hemos recibido tu PQRS correctamente.',
+    title: 'receipt.layout_title',
+    description: 'receipt.layout_description',
 };

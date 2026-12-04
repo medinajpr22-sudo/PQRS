@@ -1,7 +1,7 @@
 import type { PqrsFilterValues } from '@/types';
 
 /**
- * Los filtros de la lista de PQRS como parámetros de la URL (solo los que
+ * Los filtros de la lista de PQRSF como parámetros de la URL (solo los que
  * tienen valor). Se usan para filtrar la lista y para que la descarga en
  * Excel traiga exactamente lo que se ve.
  */

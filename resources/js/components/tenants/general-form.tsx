@@ -20,9 +20,12 @@ import type { TenantSummary } from '@/types';
 export function GeneralForm({
     tenant,
     plans,
+    locales = [],
 }: {
     tenant: TenantSummary;
     plans: string[];
+    /** Idiomas del portal público. */
+    locales?: { value: string; label: string }[];
 }) {
     const [domains, setDomains] = useState<string[]>(tenant.domains);
 
@@ -78,6 +81,30 @@ export function GeneralForm({
                                 </NativeSelect>
                                 <InputError message={errors.plan} />
                             </div>
+                            {locales.length > 0 && (
+                                <div className="grid gap-2">
+                                    <Label htmlFor="locale">
+                                        Idioma del portal
+                                    </Label>
+                                    <NativeSelect
+                                        id="locale"
+                                        name="locale"
+                                        defaultValue={tenant.locale ?? 'es'}
+                                    >
+                                        {locales.map((l) => (
+                                            <option key={l.value} value={l.value}>
+                                                {l.label}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                    <p className="text-xs text-muted-foreground">
+                                        Portal público y correos al ciudadano.
+                                        Los textos que no hayas personalizado
+                                        se traducen solos.
+                                    </p>
+                                    <InputError message={errors.locale} />
+                                </div>
+                            )}
                             <div className="grid gap-2">
                                 <Label htmlFor="email">
                                     Correo de contacto

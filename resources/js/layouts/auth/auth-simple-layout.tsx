@@ -11,7 +11,7 @@ export default function AuthSimpleLayout({
         <PanelAuthShell
             brand={
                 <PanelBrand
-                    name="Portal PQRS"
+                    name="Portal PQRSF"
                     tag="Administración"
                     iconUrl={PLATFORM_ICON}
                     className="bg-(--panel)"

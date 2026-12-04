@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PqrsStatus;
 use App\Enums\UserRole;
+use App\Support\Locales;
 use App\Support\TenantDefaults;
 use Illuminate\Support\Carbon;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
@@ -22,6 +23,7 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
  * @property string $status
  * @property string $plan
  * @property string $radicado_prefix
+ * @property string|null $locale Idioma del portal (ver App\Support\Locales); se guarda en «data»
  * @property array<string, mixed>|null $theme
  * @property array<string, mixed>|null $form_schema
  * @property Carbon|null $created_at
@@ -151,6 +153,14 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         ];
     }
 
+    /**
+     * Idioma del portal público y de los correos al ciudadano.
+     */
+    public function locale(): string
+    {
+        return Locales::normalize($this->getAttribute('locale'));
+    }
+
     public function isActive(): bool
     {
         return $this->status === self::STATUS_ACTIVE;
@@ -163,7 +173,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
      */
     public function resolvedTheme(): array
     {
-        $theme = array_merge(TenantDefaults::theme($this->name), $this->theme ?? []);
+        $theme = array_merge(TenantDefaults::theme($this->name, $this->locale()), $this->theme ?? []);
         $theme['logo_url'] = $theme['logo_path'] ? '/storage/'.$theme['logo_path'] : null;
         $theme['icon_url'] = $theme['icon_path'] ? '/storage/'.$theme['icon_path'] : null;
 
@@ -179,7 +189,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
      */
     public function resolvedFormSchema(): array
     {
-        return TenantDefaults::mergeFormSchema($this->form_schema);
+        return TenantDefaults::mergeFormSchema($this->form_schema, $this->locale());
     }
 
     /**
@@ -205,7 +215,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     }
 
     /**
-     * URL pública del portal PQRS de la empresa (respeta esquema y puerto de APP_URL).
+     * URL pública del portal PQRSF de la empresa (respeta esquema y puerto de APP_URL).
      */
     public function portalUrl(): ?string
     {
@@ -232,7 +242,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     }
 
     /**
-     * Estadísticas de PQRS consultadas dentro de la BD de la empresa.
+     * Estadísticas de PQRSF consultadas dentro de la BD de la empresa.
      *
      * @return array{total: int, open: int, overdue: int, this_month: int}
      */

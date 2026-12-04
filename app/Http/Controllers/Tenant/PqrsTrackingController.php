@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Enums\PqrsStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Pqrs;
 use App\Models\PqrsActivity;
@@ -18,7 +19,7 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Consulta pública del estado de una PQRS (radicado + correo).
+ * Consulta pública del estado de una PQRSF (radicado + correo).
  */
 class PqrsTrackingController extends Controller
 {
@@ -45,11 +46,13 @@ class PqrsTrackingController extends Controller
     {
         $data = $request->validate([
             'radicado' => ['required', 'string', 'max:40'],
-            'email' => ['required', 'email', 'max:150'],
-        ], [], ['radicado' => 'número de radicado', 'email' => 'correo electrónico']);
+            // Correo, o el código de consulta de las solicitudes anónimas sin correo.
+            'email' => ['required', 'string', 'max:150'],
+        ], [], ['radicado' => __('portal.attributes.radicado'), 'email' => __('portal.attributes.tracking')]);
 
         $radicado = Str::upper(trim($data['radicado']));
-        $email = Str::lower(trim($data['email']));
+        $isCode = ! str_contains($data['email'], '@');
+        $email = $isCode ? Str::upper(trim($data['email'])) : Str::lower(trim($data['email']));
 
         // Los radicados son consecutivos: además del tope por conexión, se
         // limitan los intentos fallidos por correo y por radicado, para que
@@ -64,13 +67,13 @@ class PqrsTrackingController extends Controller
         foreach ($keys as $key) {
             if (RateLimiter::tooManyAttempts($key, self::MAX_FAILED_ATTEMPTS)) {
                 throw ValidationException::withMessages([
-                    'radicado' => 'Demasiados intentos. Vuelve a intentarlo en '.ceil(RateLimiter::availableIn($key) / 60).' minutos.',
+                    'radicado' => __('portal.validation.too_many', ['minutes' => (int) ceil(RateLimiter::availableIn($key) / 60)]),
                 ]);
             }
         }
 
         $pqrs = Pqrs::where('radicado', $radicado)
-            ->where('requester_email', $email)
+            ->where($isCode ? 'tracking_code' : 'requester_email', $email)
             ->first();
 
         if (! $pqrs) {
@@ -79,7 +82,7 @@ class PqrsTrackingController extends Controller
             }
 
             throw ValidationException::withMessages([
-                'radicado' => 'No encontramos una solicitud con ese número de radicado y correo.',
+                'radicado' => __('portal.validation.tracking_not_found'),
             ]);
         }
 
@@ -117,7 +120,9 @@ class PqrsTrackingController extends Controller
                 'activities' => $pqrs->activities->map(fn (PqrsActivity $a) => [
                     'id' => $a->id,
                     'type' => $a->type,
-                    'body' => $a->body,
+                    // Los mensajes automáticos se muestran en el idioma del
+                    // portal; las respuestas, tal como las escribió el equipo.
+                    'body' => self::publicBody($a, $tenant),
                     'created_at' => $a->created_at,
                     'attachments' => $a->attachments->map(fn (PqrsAttachment $f) => [
                         'id' => $f->id,
@@ -150,6 +155,34 @@ class PqrsTrackingController extends Controller
         $request->session()->forget('tracking.'.Str::upper($radicado));
 
         return to_route('tenant.tracking.create');
+    }
+
+    /**
+     * Texto de una entrada del historial para el ciudadano.
+     */
+    private static function publicBody(PqrsActivity $a, Tenant $tenant): ?string
+    {
+        $meta = $a->meta ?? [];
+        $reason = filled($meta['reason'] ?? null) ? "\n".__('portal.activity.reason', ['reason' => $meta['reason']]) : '';
+
+        return match ($a->type) {
+            PqrsActivity::TYPE_CREATED => str_contains((string) $a->body, 'anónima')
+                ? __('portal.activity.created_anonymous')
+                : __('portal.activity.created'),
+            PqrsActivity::TYPE_STATUS => isset($meta['from'], $meta['to'])
+                ? __('portal.activity.status_changed', [
+                    'from' => PqrsStatus::tryFrom($meta['from'])?->label() ?? $meta['from'],
+                    'to' => PqrsStatus::tryFrom($meta['to'])?->label() ?? $meta['to'],
+                ]).$reason
+                : $a->body,
+            PqrsActivity::TYPE_RECLASSIFIED => isset($meta['from'], $meta['to'])
+                ? __('portal.activity.type_changed', [
+                    'from' => $tenant->pqrsTypeLabel($meta['from']),
+                    'to' => $tenant->pqrsTypeLabel($meta['to']),
+                ]).$reason
+                : $a->body,
+            default => $a->body,
+        };
     }
 
     /**

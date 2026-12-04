@@ -7,16 +7,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { useT } from '@/i18n';
 
 export default function Track({ radicado }: { radicado: string | null }) {
+    const t = useT();
+
     return (
         <>
-            <Head title="Consultar estado" />
+            <Head title={t('nav.track')} />
 
             <PortalCard
                 className="mx-auto max-w-xl"
-                title="Consulta tu solicitud"
-                description="Ingresa el número de radicado y el correo con el que radicaste."
+                title={t('track.card.title')}
+                description={t('track.card.description')}
             >
                 <Form
                     {...PqrsTrackingController.store.form()}
@@ -26,7 +29,7 @@ export default function Track({ radicado }: { radicado: string | null }) {
                         <>
                             <div className="grid gap-2">
                                 <Label htmlFor="radicado">
-                                    Número de radicado
+                                    {t('common.radicado_number')}
                                 </Label>
                                 <Input
                                     id="radicado"
@@ -34,7 +37,7 @@ export default function Track({ radicado }: { radicado: string | null }) {
                                     required
                                     autoFocus={!radicado}
                                     defaultValue={radicado ?? undefined}
-                                    placeholder="Ej: ABC-2026-00001"
+                                    placeholder={t('track.radicado_placeholder')}
                                     className="font-mono uppercase"
                                     aria-invalid={!!errors.radicado}
                                 />
@@ -42,17 +45,21 @@ export default function Track({ radicado }: { radicado: string | null }) {
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="email">
-                                    Correo electrónico
+                                    {t('track.email_label')}
                                 </Label>
                                 <Input
                                     id="email"
                                     name="email"
-                                    type="email"
+                                    type="text"
+                                    placeholder={t('common.email_placeholder')}
                                     required
                                     autoFocus={!!radicado}
                                     autoComplete="email"
                                     aria-invalid={!!errors.email}
                                 />
+                                <p className="text-xs text-zinc-500">
+                                    {t('track.code_hint')}
+                                </p>
                                 <InputError message={errors.email} />
                             </div>
                             <Button
@@ -61,7 +68,7 @@ export default function Track({ radicado }: { radicado: string | null }) {
                                 disabled={processing}
                             >
                                 {processing ? <Spinner /> : <Search />}
-                                Consultar
+                                {t('home.track.cta')}
                             </Button>
                         </>
                     )}
@@ -73,7 +80,6 @@ export default function Track({ radicado }: { radicado: string | null }) {
 
 Track.layout = {
     active: 'track',
-    title: 'Consultar el estado de tu PQRS',
-    description:
-        'Revisa en qué va tu solicitud y descarga la respuesta cuando esté disponible.',
+    title: 'track.layout_title',
+    description: 'track.layout_description',
 };

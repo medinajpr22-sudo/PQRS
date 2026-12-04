@@ -46,7 +46,7 @@ const INCLUDE = [
         icon: UserRound,
         text: 'Tu empresa y tu usuario (abajo, listos para copiar).',
     },
-    { icon: Hash, text: 'El número de radicado, si es sobre una PQRS.' },
+    { icon: Hash, text: 'El número de radicado, si es sobre una PQRSF.' },
     { icon: FileText, text: 'Qué estabas haciendo y qué pasó.' },
     { icon: Camera, text: 'Una captura de pantalla, si aparece un error.' },
 ];
@@ -82,7 +82,7 @@ export default function HelpDesk({ helpDeskUrl, company, portalUrl }: Props) {
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Mesa de ayuda"
-                    description="Soporte de la plataforma de PQRS."
+                    description="Soporte de la plataforma de PQRSF."
                 />
 
                 <Card className="overflow-hidden">

@@ -8,12 +8,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Historial de una PQRS: radicación, cambios de estado, notas internas y respuestas.
+ * Historial de una PQRSF: radicación, cambios de estado, notas internas y respuestas.
  *
  * @property int $id
  * @property int $pqrs_id
  * @property int|null $user_id
- * @property string $type created|status_changed|note|response|assigned|sede_changed
+ * @property string $type created|status_changed|note|response|assigned|sede_changed|type_changed
  * @property string|null $body
  * @property bool $is_public
  * @property array<string, mixed>|null $meta
@@ -32,6 +32,8 @@ class PqrsActivity extends Model
     public const TYPE_ASSIGNED = 'assigned';
 
     public const TYPE_SEDE = 'sede_changed';
+
+    public const TYPE_RECLASSIFIED = 'type_changed';
 
     protected $guarded = ['id'];
 

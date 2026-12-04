@@ -73,7 +73,7 @@ export function DangerZone({ tenant }: { tenant: TenantSummary }) {
                             Eliminar empresa
                         </p>
                         <p className="text-sm text-muted-foreground">
-                            Borra su base de datos, sus PQRS, usuarios y
+                            Borra su base de datos, sus PQRSF, usuarios y
                             archivos. No se puede deshacer.
                         </p>
                     </div>

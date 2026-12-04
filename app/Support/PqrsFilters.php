@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 
 /**
- * Filtros de la lista de PQRS: los mismos para ver la lista y para
+ * Filtros de la lista de PQRSF: los mismos para ver la lista y para
  * descargarla en Excel, en el panel de la empresa y en el del super
  * administrador.
  *

@@ -45,6 +45,8 @@ class HandleInertiaRequests extends Middleware
             'tenant' => $tenant instanceof Tenant ? [
                 'id' => $tenant->id,
                 'name' => $tenant->name,
+                // Idioma del portal público (ver App\Support\Locales).
+                'locale' => $tenant->locale(),
                 'theme' => $tenant->resolvedTheme(),
             ] : null,
             'auth' => [
@@ -54,9 +56,16 @@ class HandleInertiaRequests extends Middleware
             // centrales reciben su propio prop «tenant» con la empresa editada.)
             'context' => $tenant instanceof Tenant ? 'tenant' : 'central',
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            // Campana del panel de la empresa: PQRS abiertas asignadas a mí
+            // Campana del panel de la empresa: PQRSF abiertas asignadas a mí
             // (solo las de sedes que puedo ver, igual que la lista).
             'myOpenPqrs' => fn () => $this->myOpenPqrsQuery($request)?->count(),
+            // Radicados de todas ellas: el navegador recuerda cuáles ya vio
+            // y la campana solo cuenta las nuevas.
+            'myOpenPqrsIds' => fn () => $this->myOpenPqrsQuery($request)
+                ?->latest('id')
+                ->limit(500)
+                ->pluck('radicado')
+                ->values(),
             // Las más urgentes, para el menú de la campana.
             'myOpenPqrsList' => fn () => $this->myOpenPqrsQuery($request)
                 ?->orderByRaw('due_at is null')
@@ -76,7 +85,7 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * PQRS abiertas asignadas al usuario actual, dentro de una empresa.
+     * PQRSF abiertas asignadas al usuario actual, dentro de una empresa.
      *
      * @return \Illuminate\Database\Eloquent\Builder<Pqrs>|null
      */
@@ -84,7 +93,9 @@ class HandleInertiaRequests extends Middleware
     {
         $user = $request->user();
 
-        if (! tenant() instanceof Tenant || ! $user || ! method_exists($user, 'accessibleSedeIds')) {
+        // Solo en el panel de la empresa: en el portal público no hay
+        // campana (y la sesión podría ser de otro panel, p. ej. el central).
+        if (! tenant() instanceof Tenant || ! $user || ! $request->is('admin', 'admin/*')) {
             return null;
         }
 

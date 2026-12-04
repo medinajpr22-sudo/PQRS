@@ -46,7 +46,7 @@ Route::middleware('central')->group(function () {
                 ->whereNumber('admin')
                 ->name('tenants.admins.update');
 
-            // PQRS de todas las empresas: ver, descargar en Excel y eliminar.
+            // PQRSF de todas las empresas: ver, descargar en Excel y eliminar.
             Route::get('pqrs', [PqrsController::class, 'index'])->name('pqrs.index');
             Route::get('pqrs/exportar', [PqrsController::class, 'export'])->name('pqrs.export');
             Route::delete('pqrs', [PqrsController::class, 'destroy'])->name('pqrs.destroy');

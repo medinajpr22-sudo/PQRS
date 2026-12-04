@@ -29,7 +29,7 @@ import admin from '@/routes/tenant/admin';
 import type { NavItem } from '@/types';
 
 /**
- * Menú del panel de una empresa. Los agentes ven la gestión de sus PQRS;
+ * Menú del panel de una empresa. Los agentes ven la gestión de sus PQRSF;
  * el administrador de empresa además gestiona usuarios y sedes.
  */
 export function TenantAdminSidebar() {
@@ -46,13 +46,13 @@ export function TenantAdminSidebar() {
             isActive: currentUrl === '/admin',
         },
         {
-            title: 'Mis PQRS',
+            title: 'Mis PQRSF',
             href: admin.pqrs.index({ query: { assigned: 'me' } }),
             icon: UserCheck,
             isActive: currentUrl === '/admin/pqrs' && isMine,
         },
         {
-            title: 'Solicitudes PQRS',
+            title: 'Solicitudes PQRSF',
             href: admin.pqrs.index(),
             icon: Inbox,
             isActive: currentUrl.startsWith('/admin/pqrs') && !isMine,
@@ -100,7 +100,7 @@ export function TenantAdminSidebar() {
                 <Link href={admin.dashboard()} prefetch>
                     <PanelBrand
                         name={tenant?.name ?? ''}
-                        tag="PQRS"
+                        tag="PQRSF"
                         logoUrl={tenant?.theme.logo_url}
                         className="group-data-[collapsible=icon]:hidden"
                     />

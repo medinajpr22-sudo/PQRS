@@ -40,6 +40,7 @@ type Props = {
     };
     plans: string[];
     fonts: FontOption[];
+    locales?: { value: string; label: string }[];
 };
 
 type Tab = 'general' | 'design' | 'form';
@@ -47,7 +48,7 @@ type Tab = 'general' | 'design' | 'form';
 const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'general', label: 'General', icon: Settings2 },
     { key: 'design', label: 'Diseño del portal', icon: Palette },
-    { key: 'form', label: 'Formulario PQRS', icon: ClipboardList },
+    { key: 'form', label: 'Formulario PQRSF', icon: ClipboardList },
 ];
 
 function initialTab(): Tab {
@@ -62,7 +63,12 @@ function initialTab(): Tab {
         : 'general';
 }
 
-export default function EditTenant({ tenant, plans, fonts }: Props) {
+export default function EditTenant({
+    tenant,
+    plans,
+    fonts,
+    locales = [],
+}: Props) {
     const [tab, setTab] = useState<Tab>(initialTab);
 
     const selectTab = (next: Tab) => {
@@ -130,7 +136,7 @@ export default function EditTenant({ tenant, plans, fonts }: Props) {
 
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <StatCard
-                        label="PQRS totales"
+                        label="PQRSF totales"
                         value={formatNumber(tenant.stats.total)}
                         icon={Inbox}
                     />
@@ -176,7 +182,11 @@ export default function EditTenant({ tenant, plans, fonts }: Props) {
 
                 {tab === 'general' && (
                     <div className="max-w-4xl space-y-6">
-                        <GeneralForm tenant={tenant} plans={plans} />
+                        <GeneralForm
+                            tenant={tenant}
+                            plans={plans}
+                            locales={locales}
+                        />
                         <CompanyAdmins
                             tenantId={tenant.id}
                             admins={tenant.admins}

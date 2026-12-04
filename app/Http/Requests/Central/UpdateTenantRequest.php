@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Central;
 
 use App\Models\Tenant;
+use App\Support\Locales;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -44,6 +45,8 @@ class UpdateTenantRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:150'],
             'phone' => ['nullable', 'string', 'max:30'],
             'plan' => ['required', Rule::in(Tenant::PLANS)],
+            // Idioma del portal público y de los correos al ciudadano.
+            'locale' => ['nullable', Rule::in(Locales::codes())],
             'radicado_prefix' => ['required', 'string', 'max:6', 'regex:/^[A-Z0-9]+$/'],
             'domains' => ['required', 'array', 'min:1', 'max:5'],
             'domains.*' => [

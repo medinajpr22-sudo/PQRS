@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { NotificationsBell } from '@/components/panel/notifications-bell';
+import { PanelMascot } from '@/components/panel/panel-mascot';
 import { PanelHeaderUser } from '@/components/panel/panel-user';
 import { ThemeToggle } from '@/components/panel/theme-toggle';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -23,6 +24,7 @@ export function AppSidebarHeader({
                 <PanelHeaderUser
                     before={
                         <>
+                            {context === 'tenant' && <PanelMascot />}
                             <ThemeToggle />
                             {context === 'tenant' && <NotificationsBell />}
                         </>

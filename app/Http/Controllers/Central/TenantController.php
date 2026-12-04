@@ -7,6 +7,7 @@ use App\Http\Requests\Central\StoreTenantRequest;
 use App\Http\Requests\Central\UpdateTenantRequest;
 use App\Models\Tenant;
 use App\Services\TenantProvisioner;
+use App\Support\Locales;
 use App\Support\TenantDefaults;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,6 +47,7 @@ class TenantController extends Controller
     {
         return Inertia::render('tenants/create', [
             'plans' => Tenant::PLANS,
+            'locales' => Locales::options(),
             'baseDomain' => config('tenancy.central_domains')[0],
         ]);
     }
@@ -81,6 +83,7 @@ class TenantController extends Controller
                 'admins' => rescue(fn () => $tenant->companyAdmins(), []),
             ],
             'plans' => Tenant::PLANS,
+            'locales' => Locales::options(),
             'layouts' => TenantDefaults::LAYOUTS,
             'fonts' => collect(TenantDefaults::FONTS)->map(fn ($f, $key) => ['value' => $key, 'label' => $f['label'], 'family' => $f['family'], 'bunny' => $f['bunny']])->values(),
             'fieldTypes' => TenantDefaults::FIELD_TYPES,
@@ -90,8 +93,23 @@ class TenantController extends Controller
     public function update(UpdateTenantRequest $request, Tenant $tenant): RedirectResponse
     {
         $data = $request->validated();
+        $data['locale'] = Locales::normalize($data['locale'] ?? $tenant->locale());
 
-        $tenant->update(collect($data)->except('domains')->all());
+        // Si cambia el idioma, los textos que siguen siendo los de fábrica
+        // (título del portal, tipos de solicitud…) pasan al nuevo idioma.
+        [$theme, $schema] = TenantDefaults::retranslate(
+            $tenant->theme,
+            $tenant->form_schema,
+            $data['name'],
+            $tenant->locale(),
+            $data['locale'],
+        );
+
+        $tenant->update([
+            ...collect($data)->except('domains')->all(),
+            'theme' => $theme,
+            'form_schema' => $schema,
+        ]);
 
         // Sincronizar dominios
         $tenant->domains()->whereNotIn('domain', $data['domains'])->delete();
@@ -169,6 +187,7 @@ class TenantController extends Controller
             'phone' => $tenant->phone,
             'status' => $tenant->status,
             'plan' => $tenant->plan,
+            'locale' => $tenant->locale(),
             'radicado_prefix' => $tenant->radicado_prefix,
             'database' => $tenant->databaseName(),
             'domains' => $tenant->domains->pluck('domain')->values(),

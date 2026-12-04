@@ -76,10 +76,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-users', fn (User $user) => $user->isAdmin());
         Gate::define('manage-sedes', fn (User $user) => $user->isAdmin());
         Gate::define('manage-branding', fn (User $user) => $user->isAdmin());
-        // Descargar PQRS en Excel: trae datos personales y de salud de todas las sedes.
+        // Descargar PQRSF en Excel: trae datos personales y de salud de todas las sedes.
         Gate::define('export-pqrs', fn (User $user) => $user->isAdmin());
 
-        // Un agente solo ve las PQRS de sus sedes.
+        // Un agente solo ve las PQRSF de sus sedes.
         Gate::policy(Pqrs::class, PqrsPolicy::class);
     }
 
@@ -88,7 +88,7 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting(): void
     {
-        // Además del «No soy un robot», cada conexión tiene un tope de PQRS
+        // Además del «No soy un robot», cada conexión tiene un tope de PQRSF
         // por minuto y por hora. Cada límite necesita su propia clave.
         // Si se pasa, vuelve al formulario con un aviso (no a una página de error).
         RateLimiter::for('pqrs-submit', fn (Request $request) => [

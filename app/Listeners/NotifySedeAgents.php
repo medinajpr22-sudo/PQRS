@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Notification;
 use Throwable;
 
 /**
- * Avisa por correo a los agentes activos de la sede a la que llegó la PQRS
- * (un agente con varias sedes recibe el aviso de todas ellas). Si la PQRS no
+ * Avisa por correo a los agentes activos de la sede a la que llegó la PQRSF
+ * (un agente con varias sedes recibe el aviso de todas ellas). Si la PQRSF no
  * tiene sede, o la sede no tiene agentes, avisa a los administradores de la
  * empresa para que nadie la pase por alto.
  */

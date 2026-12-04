@@ -7,6 +7,8 @@ return [
     'alpha_dash' => ':Attribute solo puede contener letras, números, guiones y guiones bajos.',
     'array' => ':Attribute debe ser un conjunto.',
     'before' => ':Attribute debe ser una fecha anterior a :date.',
+    'before_or_equal' => ':Attribute debe ser una fecha igual o anterior a :date.',
+    'after_or_equal' => ':Attribute debe ser una fecha igual o posterior a :date.',
     'between' => [
         'array' => ':Attribute debe tener entre :min y :max elementos.',
         'file' => ':Attribute debe pesar entre :min y :max kilobytes.',
@@ -53,6 +55,7 @@ return [
     'regex' => 'El formato de :attribute no es válido.',
     'required' => ':Attribute es obligatorio.',
     'required_if' => ':Attribute es obligatorio cuando :other es :value.',
+    'required_unless' => ':Attribute es obligatorio.',
     'same' => ':Attribute y :other deben coincidir.',
     'size' => [
         'array' => ':Attribute debe contener :size elementos.',

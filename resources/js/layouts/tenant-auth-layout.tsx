@@ -29,7 +29,7 @@ export default function TenantAuthLayout({
                 brand={
                     <PanelBrand
                         name={tenant.name}
-                        tag="PQRS"
+                        tag="PQRSF"
                         logoUrl={tenant.theme.logo_url}
                         className="bg-(--panel)"
                     />

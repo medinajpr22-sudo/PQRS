@@ -14,6 +14,7 @@ use App\Http\Controllers\Tenant\Admin\UserController;
 use App\Http\Controllers\Tenant\PortalController;
 use App\Http\Controllers\Tenant\PqrsSubmissionController;
 use App\Http\Controllers\Tenant\PqrsTrackingController;
+use App\Http\Middleware\SetTenantLocale;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
 use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
@@ -34,6 +35,8 @@ Route::middleware([
     InitializeTenancyByDomain::class,
     PreventAccessFromCentralDomains::class,
     'tenant.active',
+    // Idioma de la empresa en el portal público (el panel sigue en español).
+    SetTenantLocale::class,
 ])->name('tenant.')->group(function () {
     // Portal público
     Route::get('/', PortalController::class)->name('home');
@@ -83,12 +86,13 @@ Route::middleware([
             Route::get('pqrs/exportar', [PqrsController::class, 'export'])
                 ->middleware('can:export-pqrs')
                 ->name('pqrs.export');
-            // Un agente solo entra a las PQRS de sus sedes (PqrsPolicy).
+            // Un agente solo entra a las PQRSF de sus sedes (PqrsPolicy).
             Route::middleware('can:view,pqrs')->group(function () {
                 Route::get('pqrs/{pqrs}', [PqrsController::class, 'show'])->name('pqrs.show');
                 Route::patch('pqrs/{pqrs}/estado', [PqrsController::class, 'updateStatus'])->name('pqrs.status');
                 Route::patch('pqrs/{pqrs}/asignacion', [PqrsController::class, 'assign'])->name('pqrs.assign');
                 Route::patch('pqrs/{pqrs}/sede', [PqrsController::class, 'changeSede'])->name('pqrs.sede');
+                Route::patch('pqrs/{pqrs}/tipo', [PqrsController::class, 'changeType'])->name('pqrs.type');
                 Route::post('pqrs/{pqrs}/actividades', [PqrsActivityController::class, 'store'])->name('pqrs.activities.store');
                 Route::get('pqrs/{pqrs}/adjuntos/{attachment}', AttachmentController::class)
                     ->scopeBindings()

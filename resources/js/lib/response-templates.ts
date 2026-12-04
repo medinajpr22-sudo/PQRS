@@ -2,9 +2,9 @@ import { formatLetterDate } from '@/lib/format';
 
 /**
  * Plantillas de «Ayuda a redactar»: puntos de partida para responder una
- * PQRS. Se llenan solas con los datos de la solicitud (nombre, radicado,
+ * PQRSF. Se llenan solas con los datos de la solicitud (nombre, radicado,
  * fecha, asunto…) y dejan entre [corchetes] lo que el funcionario debe
- * escribir. No es una IA: son textos fijos pensados para PQRS de salud.
+ * escribir. No es una IA: son textos fijos pensados para PQRSF de salud.
  */
 
 export type TemplateId = 'formal' | 'apology' | 'thanks';

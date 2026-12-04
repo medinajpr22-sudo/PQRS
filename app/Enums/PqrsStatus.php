@@ -9,14 +9,13 @@ enum PqrsStatus: string
     case Respondida = 'respondida';
     case Cerrada = 'cerrada';
 
+    /**
+     * Nombre del estado en el idioma actual (el portal usa el de la
+     * empresa; el panel, español). Ver lang/<idioma>/portal.php.
+     */
     public function label(): string
     {
-        return match ($this) {
-            self::Radicada => 'Radicada',
-            self::EnTramite => 'En trámite',
-            self::Respondida => 'Respondida',
-            self::Cerrada => 'Cerrada',
-        };
+        return __('portal.status.'.$this->value);
     }
 
     public function isOpen(): bool

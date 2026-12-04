@@ -3,7 +3,6 @@ import {
     CheckCircle2,
     CircleDot,
     Clock,
-    Lock,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PqrsStatus } from '@/types';
@@ -24,10 +23,11 @@ const styles: Record<PqrsStatus, { className: string; icon: typeof Clock }> = {
             'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
         icon: CheckCircle2,
     },
+    // «Terminada»: se respondió y se cerró sola.
     cerrada: {
         className:
-            'border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300',
-        icon: Lock,
+            'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
+        icon: CheckCircle2,
     },
 };
 

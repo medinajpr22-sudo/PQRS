@@ -65,7 +65,7 @@ export default function TenantsIndex({ tenants: page, filters }: Props) {
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Empresas"
-                    description="Cada empresa tiene su propia base de datos, dominio, diseño y formulario PQRS."
+                    description="Cada empresa tiene su propia base de datos, dominio, diseño y formulario PQRSF."
                     actions={
                         <Button asChild>
                             <Link href={tenants.create()}>

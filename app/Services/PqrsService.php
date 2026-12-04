@@ -34,10 +34,10 @@ class PqrsService
     public bool $acknowledged = false;
 
     /**
-     * Radica una nueva PQRS desde el portal público.
+     * Radica una nueva PQRSF desde el portal público.
      *
      * Es "todo o nada": si falla el historial o algún adjunto, no queda una
-     * PQRS a medias ni archivos sueltos en el disco.
+     * PQRSF a medias ni archivos sueltos en el disco.
      *
      * @param  array<string, mixed>  $data  Datos validados
      * @param  list<UploadedFile>  $files
@@ -54,8 +54,11 @@ class PqrsService
             'value' => $data['fields'][$field['key']] ?? null,
         ])->values()->all();
 
+        $anonymous = ! empty($data['anonymous']);
+        $email = filled($data['requester_email'] ?? null) ? Str::lower($data['requester_email']) : null;
+
         /** @var Pqrs $pqrs */
-        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $data, $type, $extra, $ip, $files) {
+        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $data, $type, $extra, $ip, $files, $anonymous, $email) {
             $pqrs = Pqrs::create([
                 'radicado' => $this->nextRadicado($tenant),
                 'type' => $data['type'],
@@ -64,12 +67,17 @@ class PqrsService
                 'risk_level' => $data['type'] === PqrsType::Reclamo->value && ! empty($schema['risk_levels'])
                     ? ($data['risk_level'] ?? null)
                     : null,
-                'status' => PqrsStatus::Radicada,
+                // Flujo automático: entra directo «En trámite» y al enviar la
+                // respuesta queda «Terminada» (ver addActivity()).
+                'status' => PqrsStatus::EnTramite,
                 'channel' => 'web',
-                'requester_name' => $data['requester_name'],
-                'requester_document_type' => $data['requester_document_type'] ?? null,
-                'requester_document' => $data['requester_document'] ?? null,
-                'requester_email' => Str::lower($data['requester_email']),
+                'is_anonymous' => $anonymous,
+                // Sin correo no hay cómo consultarla: se le da un código.
+                'tracking_code' => $email === null ? Str::upper(Str::random(10)) : null,
+                'requester_name' => $anonymous ? 'Anónimo' : $data['requester_name'],
+                'requester_document_type' => $anonymous ? null : ($data['requester_document_type'] ?? null),
+                'requester_document' => $anonymous ? null : ($data['requester_document'] ?? null),
+                'requester_email' => $email,
                 'requester_phone' => $data['requester_phone'] ?? null,
                 // Datos de salud (solo si la empresa los pide). Si el
                 // solicitante es el afectado, los datos del afectado no
@@ -94,7 +102,9 @@ class PqrsService
 
             $activity = $pqrs->activities()->create([
                 'type' => PqrsActivity::TYPE_CREATED,
-                'body' => 'Solicitud radicada a través del portal web.',
+                'body' => $anonymous
+                    ? 'Solicitud anónima radicada a través del portal web.'
+                    : 'Solicitud radicada a través del portal web.',
                 'is_public' => true,
             ]);
 
@@ -103,7 +113,7 @@ class PqrsService
             return $pqrs;
         });
 
-        $this->acknowledged = $this->mayAcknowledge($pqrs->requester_email);
+        $this->acknowledged = $pqrs->requester_email !== null && $this->mayAcknowledge($pqrs->requester_email);
 
         if ($this->acknowledged) {
             $this->safely(fn () => Notification::route('mail', $pqrs->requester_email)
@@ -196,8 +206,9 @@ class PqrsService
 
             if ($isResponse) {
                 // Se conserva la fecha de la primera respuesta (es la que cuenta para el plazo).
+                // Enviar la respuesta termina la solicitud automáticamente.
                 $pqrs->responded_at ??= now();
-                $this->transition($pqrs, PqrsStatus::Respondida, $user);
+                $this->transition($pqrs, PqrsStatus::Cerrada, $user);
                 $pqrs->save();
             } elseif ($pqrs->status === PqrsStatus::Radicada && $this->isInCharge($pqrs, $user)) {
                 // Quien la atiende empezó a trabajarla: queda «En trámite» y se
@@ -210,7 +221,7 @@ class PqrsService
             return $activity;
         });
 
-        if ($isResponse) {
+        if ($isResponse && $pqrs->requester_email !== null) {
             $this->safely(fn () => Notification::route('mail', $pqrs->requester_email)
                 ->notify(new PqrsRespondedNotification($pqrs, $activity, $tenant)));
         }
@@ -219,10 +230,10 @@ class PqrsService
     }
 
     /**
-     * Asigna (o quita) el responsable de una PQRS.
+     * Asigna (o quita) el responsable de una PQRSF.
      *
      * Un administrador puede asignar a cualquiera que tenga acceso a la sede
-     * de la PQRS. Un agente solo puede tomar una solicitud libre o soltar la suya.
+     * de la PQRSF. Un agente solo puede tomar una solicitud libre o soltar la suya.
      */
     public function assign(Tenant $tenant, Pqrs $pqrs, ?User $assignee, User $by): void
     {
@@ -276,7 +287,61 @@ class PqrsService
     }
 
     /**
-     * Traslada la PQRS a otra sede (p. ej. el paciente se equivocó al radicar).
+     * Reclasifica la PQRSF a otro tipo (p. ej. el ciudadano la radicó como
+     * queja y en realidad es una felicitación).
+     *
+     * Lo puede hacer quien la puede atender (su responsable, un administrador
+     * o, si está libre, cualquier agente que la vea). La fecha máxima de
+     * respuesta se recalcula con el plazo del nuevo tipo, contado desde la
+     * radicación. Queda en el historial con el motivo.
+     */
+    public function changeType(Tenant $tenant, Pqrs $pqrs, string $type, User $by, ?string $reason = null): void
+    {
+        $types = collect($tenant->resolvedFormSchema()['types'])->keyBy('key');
+        $reason = filled($reason) ? trim((string) $reason) : null;
+
+        if (! $types->has($type)) {
+            throw ValidationException::withMessages(['type' => 'Ese tipo de solicitud no existe.']);
+        }
+
+        DB::transaction(function () use ($pqrs, $type, $by, $reason, $types) {
+            $this->lockAndRefresh($pqrs);
+            $from = $pqrs->type;
+
+            if ($from === $type) {
+                return;
+            }
+
+            $this->ensureInCharge($pqrs, $by, 'type', 'reclasificarla');
+
+            $label = fn (string $key) => $types[$key]['label'] ?? (PqrsType::tryFrom($key)?->label() ?? $key);
+            $sla = (int) ($types[$type]['sla_days'] ?? PqrsType::tryFrom($type)?->defaultSlaDays() ?? 15);
+
+            $body = "Reclasificada de «{$label($from)}» a «{$label($type)}».";
+
+            if ($reason !== null) {
+                $body .= "\nMotivo: {$reason}";
+            }
+
+            $pqrs->forceFill([
+                'type' => $type,
+                // El nivel de riesgo solo aplica a los reclamos.
+                'risk_level' => $type === PqrsType::Reclamo->value ? $pqrs->risk_level : null,
+                'due_at' => BusinessDays::add($pqrs->created_at, $sla),
+            ])->save();
+
+            $pqrs->activities()->create([
+                'user_id' => $by->id,
+                'type' => PqrsActivity::TYPE_RECLASSIFIED,
+                'body' => $body,
+                'is_public' => true,
+                'meta' => ['from' => $from, 'to' => $type, 'reason' => $reason],
+            ]);
+        });
+    }
+
+    /**
+     * Traslada la PQRSF a otra sede (p. ej. el paciente se equivocó al radicar).
      *
      * Lo puede hacer el administrador, su responsable o, si está libre,
      * cualquier agente que la vea; hacia cualquier sede activa de la empresa,
@@ -342,7 +407,7 @@ class PqrsService
     }
 
     /**
-     * Quita a un usuario desactivado de las PQRS abiertas que tenía a cargo,
+     * Quita a un usuario desactivado de las PQRSF abiertas que tenía a cargo,
      * para que otra persona de la sede las tome. Las respondidas o cerradas
      * conservan su responsable; si se reabren, quedan libres (ver changeStatus).
      *
@@ -364,7 +429,7 @@ class PqrsService
     }
 
     /**
-     * Quita a un usuario de las PQRS abiertas que ya no puede ver (p. ej. un
+     * Quita a un usuario de las PQRSF abiertas que ya no puede ver (p. ej. un
      * agente al que le quitaron una sede, o un administrador que pasó a agente).
      *
      * @return int Cuántas solicitudes quedaron sin responsable
@@ -396,7 +461,7 @@ class PqrsService
     }
 
     /**
-     * Deja la PQRS sin responsable y lo registra en el historial interno.
+     * Deja la PQRSF sin responsable y lo registra en el historial interno.
      */
     protected function unassign(Pqrs $pqrs, User $by, string $body): void
     {
@@ -415,7 +480,7 @@ class PqrsService
     }
 
     /**
-     * Relee la PQRS bloqueando su fila hasta que termine la transacción: si
+     * Relee la PQRSF bloqueando su fila hasta que termine la transacción: si
      * dos personas actúan a la vez sobre la misma solicitud, van en fila.
      */
     protected function lockAndRefresh(Pqrs $pqrs): void
@@ -425,7 +490,7 @@ class PqrsService
     }
 
     /**
-     * Si la PQRS tiene responsable, solo él o un administrador actúan sobre ella.
+     * Si la PQRSF tiene responsable, solo él o un administrador actúan sobre ella.
      */
     protected function ensureInCharge(Pqrs $pqrs, User $user, string $field, string $action): void
     {
@@ -455,7 +520,7 @@ class PqrsService
     {
         if ($pqrs->status === PqrsStatus::Cerrada) {
             throw ValidationException::withMessages([
-                'body' => 'La solicitud está cerrada. Reábrela (con un motivo) antes de enviar una nueva respuesta.',
+                'body' => 'La solicitud está terminada. Reábrela (con un motivo) antes de enviar una nueva respuesta.',
             ]);
         }
 
@@ -500,7 +565,7 @@ class PqrsService
     }
 
     /**
-     * Si el responsable ya no puede atender la PQRS (desactivado o sin
+     * Si el responsable ya no puede atender la PQRSF (desactivado o sin
      * acceso a su sede), la deja sin responsable.
      */
     protected function releaseIfUnavailable(Pqrs $pqrs, User $by): void
@@ -561,7 +626,7 @@ class PqrsService
      * Usa un contador por prefijo y año (tabla pqrs_sequences). La fila queda
      * bloqueada por el UPDATE hasta que termina la transacción, así dos
      * radicaciones simultáneas nunca reciben el mismo número y un radicado
-     * nunca se reutiliza (aunque se borre una PQRS).
+     * nunca se reutiliza (aunque se borre una PQRSF).
      */
     protected function nextRadicado(Tenant $tenant): string
     {
@@ -653,7 +718,7 @@ class PqrsService
      *
      * Un robot que pase el «No soy un robot» podría radicar muchas veces con
      * el correo de otra persona para llenarle el buzón; si esa persona los
-     * marca como spam, Outlook o Gmail bloquean el buzón que envía. La PQRS
+     * marca como spam, Outlook o Gmail bloquean el buzón que envía. La PQRSF
      * se radica igual y el radicado se ve en pantalla.
      */
     protected function mayAcknowledge(string $email): bool

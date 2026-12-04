@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\UserRole;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Locales;
 use App\Support\TenantDefaults;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,7 @@ class TenantProvisioner
      *     email?: string|null,
      *     phone?: string|null,
      *     plan?: string,
+     *     locale?: string|null,
      *     radicado_prefix?: string|null,
      *     domain: string,
      *     database?: string|null,
@@ -36,6 +38,8 @@ class TenantProvisioner
      */
     public function create(array $data): Tenant
     {
+        $locale = Locales::normalize($data['locale'] ?? null);
+
         $attributes = [
             'id' => $data['id'],
             'name' => $data['name'],
@@ -45,8 +49,10 @@ class TenantProvisioner
             'status' => Tenant::STATUS_ACTIVE,
             'plan' => $data['plan'] ?? 'basico',
             'radicado_prefix' => Str::upper($data['radicado_prefix'] ?? '') ?: self::defaultPrefix($data['name']),
-            'theme' => array_merge(TenantDefaults::theme($data['name']), $data['theme'] ?? []),
-            'form_schema' => TenantDefaults::mergeFormSchema($data['form_schema'] ?? null),
+            'theme' => array_merge(TenantDefaults::theme($data['name'], $locale), $data['theme'] ?? []),
+            'form_schema' => TenantDefaults::mergeFormSchema($data['form_schema'] ?? null, $locale),
+            // Idioma del portal y de los correos al ciudadano.
+            'locale' => $locale,
         ];
 
         // Nombre de la base de datos que definió el super administrador. Si no

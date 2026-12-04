@@ -69,11 +69,11 @@ export default function PqrsIndex({
 
     return (
         <>
-            <Head title={isMine ? 'Mis PQRS' : 'Solicitudes PQRS'} />
+            <Head title={isMine ? 'Mis PQRSF' : 'Solicitudes PQRSF'} />
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
-                    title={isMine ? 'Mis PQRS' : 'Solicitudes PQRS'}
+                    title={isMine ? 'Mis PQRSF' : 'Solicitudes PQRSF'}
                     description={
                         isMine
                             ? 'Solicitudes de las que eres responsable.'
@@ -103,7 +103,7 @@ export default function PqrsIndex({
                     label="Responsable"
                     options={[
                         { value: null, label: 'Todas', count: counts.all },
-                        { value: 'me', label: 'Mis PQRS', count: counts.mine },
+                        { value: 'me', label: 'Mis PQRSF', count: counts.mine },
                         {
                             value: 'none',
                             label: 'Sin responsable',

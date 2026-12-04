@@ -11,7 +11,7 @@ use Inertia\Response;
 class PortalController extends Controller
 {
     /**
-     * Página de inicio del portal PQRS de la empresa.
+     * Página de inicio del portal PQRSF de la empresa.
      */
     public function __invoke(): Response
     {

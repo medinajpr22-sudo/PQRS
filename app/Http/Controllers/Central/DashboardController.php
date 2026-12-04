@@ -12,7 +12,7 @@ use Inertia\Response;
 class DashboardController extends Controller
 {
     /**
-     * Resumen global de la plataforma: empresas y PQRS de todas las bases de datos.
+     * Resumen global de la plataforma: empresas y PQRSF de todas las bases de datos.
      */
     public function __invoke(): Response
     {

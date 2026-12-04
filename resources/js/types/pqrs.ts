@@ -71,6 +71,8 @@ export type FormSchema = {
 export type SharedTenant = {
     id: string;
     name: string;
+    /** Idioma del portal público: 'es' | 'pt_BR' | 'en'. */
+    locale: string;
     theme: TenantTheme;
 };
 
@@ -92,6 +94,8 @@ export type TenantSummary = {
     phone: string | null;
     status: TenantStatus;
     plan: string;
+    /** Idioma del portal: 'es' | 'pt_BR' | 'en'. */
+    locale?: string;
     radicado_prefix: string;
     database: string;
     domains: string[];
@@ -122,7 +126,7 @@ export type PqrsListItem = {
     status_label: string;
     subject: string;
     requester_name: string;
-    requester_email: string;
+    requester_email: string | null;
     created_at: string;
     due_at: string | null;
     is_overdue: boolean;
@@ -132,7 +136,7 @@ export type PqrsListItem = {
     risk_label: string | null;
 };
 
-/** Filtros de la lista de PQRS (los mismos para descargar en Excel). */
+/** Filtros de la lista de PQRSF (los mismos para descargar en Excel). */
 export type PqrsFilterValues = {
     search: string;
     status: string;
@@ -146,7 +150,7 @@ export type PqrsFilterValues = {
     open?: boolean;
 };
 
-/** PQRS eliminada por un super administrador (registro). */
+/** PQRSF eliminada por un super administrador (registro). */
 export type PqrsDeletionItem = {
     id: number;
     radicado: string;
@@ -212,7 +216,8 @@ export type PqrsActivityItem = {
         | 'note'
         | 'response'
         | 'assigned'
-        | 'sede_changed';
+        | 'sede_changed'
+        | 'type_changed';
     body: string | null;
     is_public?: boolean;
     user?: { id: number; name: string } | null;

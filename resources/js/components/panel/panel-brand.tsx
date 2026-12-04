@@ -5,7 +5,7 @@ export const PLATFORM_ICON = '/images/brand-icon.png';
 
 /**
  * Bloque de marca de los paneles: un recuadro oscuro con el logo o el
- * nombre en grande y una etiqueta pequeña debajo (como «PQRS»).
+ * nombre en grande y una etiqueta pequeña debajo (como «PQRSF»).
  *
  * Con iconUrl, el ícono va a la izquierda sobre un recuadro blanco (los
  * colores del ícono no se leen bien sobre el fondo oscuro del panel).

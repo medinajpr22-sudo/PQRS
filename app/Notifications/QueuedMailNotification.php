@@ -45,7 +45,7 @@ abstract class QueuedMailNotification extends Notification implements ShouldQueu
     public int $timeout = 85;
 
     /**
-     * Si la PQRS se eliminó (p. ej. un super administrador borró spam) antes
+     * Si la PQRSF se eliminó (p. ej. un super administrador borró spam) antes
      * de enviar el correo, el correo se descarta en vez de fallar.
      */
     public bool $deleteWhenMissingModels = true;

@@ -3,7 +3,7 @@
 @if (! empty($greeting))
 # {{ $greeting }}
 @else
-# ¡Hola!
+# {{ __('portal.mail.hello_generic') }}
 @endif
 
 {{-- Aviso importante (p. ej. riesgo vital) --}}
@@ -56,14 +56,14 @@
 @if (! empty($salutation))
 {!! nl2br(e($salutation)) !!}
 @else
-Atentamente,<br>
+{{ __('portal.mail.regards') }}<br>
 {{ config('app.name') }}
 @endif
 
 {{-- Enlace por si el botón no funciona --}}
 @isset($actionText)
 <x-slot:subcopy>
-Si el botón «{{ $actionText }}» no funciona, copia y pega este enlace en tu navegador: <span class="break-all">[{{ $displayableActionUrl }}]({{ $actionUrl }})</span>
+{{ __('portal.mail.button_fallback', ['action' => $actionText]) }} <span class="break-all">[{{ $displayableActionUrl }}]({{ $actionUrl }})</span>
 </x-slot:subcopy>
 @endisset
 </x-mail::message>

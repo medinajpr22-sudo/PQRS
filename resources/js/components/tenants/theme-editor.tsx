@@ -297,7 +297,7 @@ export function ThemeEditor({
                         <CardTitle>Panel administrativo</CardTitle>
                         <CardDescription>
                             Colores del panel donde el personal de la empresa
-                            gestiona sus PQRS.
+                            gestiona sus PQRSF.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="grid gap-5 sm:grid-cols-[1fr_1fr_auto]">
@@ -458,7 +458,7 @@ function PreviewContent() {
                                         : 'mt-4 inline-block rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold'
                                 }
                             >
-                                {i === 0 ? 'Radicar PQRS' : 'Consultar'}
+                                {i === 0 ? 'Radicar PQRSF' : 'Consultar'}
                             </span>
                         </div>
                     ),

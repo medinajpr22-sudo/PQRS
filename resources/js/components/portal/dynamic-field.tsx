@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type { FormField } from '@/types';
 
@@ -20,6 +21,7 @@ export function DynamicField({
     error?: string;
     disabled?: boolean;
 }) {
+    const t = useT();
     const id = `field-${field.key}`;
     const name = `fields[${field.key}]`;
     const placeholder = field.placeholder || undefined;
@@ -88,7 +90,7 @@ export function DynamicField({
                     aria-invalid={!!error}
                 >
                     <option value="" disabled={field.required}>
-                        Selecciona una opción
+                        {t('form.select_option')}
                     </option>
                     {field.options.map((option) => (
                         <option key={option} value={option}>

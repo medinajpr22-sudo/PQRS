@@ -65,7 +65,7 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Usuarios"
-                    description="Gestiona quién entra al panel de PQRS, con qué rol y qué sedes atiende cada agente."
+                    description="Gestiona quién entra al panel de PQRSF, con qué rol y qué sedes atiende cada agente."
                     actions={
                         <Button
                             onClick={() => setCreating(true)}
@@ -126,7 +126,7 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                         Sedes
                                     </th>
                                     <th className="px-5 py-4 font-bold">
-                                        PQRS abiertas
+                                        PQRSF abiertas
                                     </th>
                                     <th className="px-5 py-4 font-bold">
                                         Estado
@@ -204,7 +204,7 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                             ) : (
                                                 <span className="text-xs text-amber-600">
                                                     Sin sedes: no ve ninguna
-                                                    PQRS
+                                                    PQRSF
                                                 </span>
                                             )}
                                         </td>
@@ -495,7 +495,7 @@ function UserFields({
                         </div>
                     )}
                     <p className="text-xs text-muted-foreground">
-                        Solo verá y gestionará las PQRS de estas sedes.
+                        Solo verá y gestionará las PQRSF de estas sedes.
                     </p>
                     <InputError message={sedeError} />
                 </fieldset>

@@ -17,7 +17,7 @@ export default function TenantLogin() {
 
             <div className="mt-6 mb-6">
                 <h1 className="text-3xl font-bold tracking-tight">
-                    Panel de PQRS
+                    Panel de PQRSF
                 </h1>
                 <p className="mt-1 text-muted-foreground">
                     Inicia sesión para continuar en {tenant?.name}.

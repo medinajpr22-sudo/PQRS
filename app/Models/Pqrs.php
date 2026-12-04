@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Solicitud PQRS (vive en la base de datos de cada empresa).
+ * Solicitud PQRSF (vive en la base de datos de cada empresa).
  *
  * @property int $id
  * @property string $radicado
@@ -23,7 +23,9 @@ use Illuminate\Support\Carbon;
  * @property string $requester_name
  * @property string|null $requester_document_type
  * @property string|null $requester_document
- * @property string $requester_email
+ * @property string|null $requester_email Nulo si es anónima y no dejó correo
+ * @property bool $is_anonymous
+ * @property string|null $tracking_code Código para consultar las anónimas
  * @property string|null $requester_phone
  * @property bool|null $requester_is_affected Nulo si la empresa no pide datos de salud
  * @property string|null $requester_relationship Parentesco de quien radica con el afectado
@@ -60,6 +62,7 @@ class Pqrs extends Model
             'risk_level' => RiskLevel::class,
             'extra_fields' => 'array',
             'requester_is_affected' => 'boolean',
+            'is_anonymous' => 'boolean',
             'attended_on' => 'date',
             'due_at' => 'datetime',
             'responded_at' => 'datetime',
@@ -105,7 +108,7 @@ class Pqrs extends Model
     }
 
     /**
-     * Solo las PQRS que este usuario puede ver: todas si es administrador;
+     * Solo las PQRSF que este usuario puede ver: todas si es administrador;
      * las de sus sedes si es agente.
      *
      * @param  Builder<self>  $query

@@ -21,11 +21,11 @@ use Inertia\Response;
 /**
  * Gestión de usuarios de la empresa (solo el administrador de empresa).
  *
- * Los agentes solo ven las PQRS de las sedes que se les asignan aquí; el
+ * Los agentes solo ven las PQRSF de las sedes que se les asignan aquí; el
  * administrador puede cambiarlas en cualquier momento.
  *
  * Los usuarios no se borran: se desactivan, para conservar quién hizo
- * cada actuación en el historial de las PQRS.
+ * cada actuación en el historial de las PQRSF.
  */
 class UserController extends Controller
 {
@@ -173,7 +173,7 @@ class UserController extends Controller
 
             $user->sedes()->sync(self::sedesFor($role, $data));
 
-            // Si lo desactivaron o perdió acceso a una sede, sus PQRS abiertas
+            // Si lo desactivaron o perdió acceso a una sede, sus PQRSF abiertas
             // quedan sin responsable para que alguien de la sede las tome.
             return $service->releaseInactiveAssignments($user, $by)
                 + $service->releaseInaccessibleAssignments($user, $by);

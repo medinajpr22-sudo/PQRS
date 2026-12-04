@@ -7,7 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Access\Response;
 
 /**
- * Acceso del personal de la empresa a una PQRS.
+ * Acceso del personal de la empresa a una PQRSF.
  *
  * El administrador de empresa ve y gestiona todas. Un agente solo las de
  * las sedes que tiene asignadas: para él, las demás «no existen» (404), así

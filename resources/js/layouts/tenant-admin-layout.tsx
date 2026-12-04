@@ -8,7 +8,7 @@ import { TenantAdminSidebar } from '@/components/tenant-admin-sidebar';
 import type { BreadcrumbItem } from '@/types';
 
 /**
- * Panel de gestión de PQRS de cada empresa (administrador y agentes), con
+ * Panel de gestión de PQRSF de cada empresa (administrador y agentes), con
  * los colores de panel que el super administrador le asignó a la empresa.
  */
 export default function TenantAdminLayout({

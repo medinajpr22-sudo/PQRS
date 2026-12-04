@@ -39,7 +39,7 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Sedes"
-                    description="Cada PQRS pertenece a una sede y cada agente solo ve las de sus sedes. Las sedes se desactivan en lugar de borrarse."
+                    description="Cada PQRSF pertenece a una sede y cada agente solo ve las de sus sedes. Las sedes se desactivan en lugar de borrarse."
                     actions={
                         <Button onClick={() => setCreating(true)}>
                             <MapPinPlus />
@@ -63,10 +63,10 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                         Agentes
                                     </th>
                                     <th className="px-4 py-3 font-medium">
-                                        PQRS abiertas
+                                        PQRSF abiertas
                                     </th>
                                     <th className="px-4 py-3 font-medium">
-                                        PQRS totales
+                                        PQRSF totales
                                     </th>
                                     <th className="px-4 py-3" />
                                 </tr>
@@ -81,7 +81,7 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                             Aún no hay sedes. Mientras no
                                             existan, el formulario público no
                                             pide sede y solo el administrador ve
-                                            las PQRS.
+                                            las PQRSF.
                                         </td>
                                     </tr>
                                 )}
@@ -189,7 +189,7 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                             <DialogTitle>Editar sede</DialogTitle>
                             <DialogDescription>
                                 Una sede inactiva ya no aparece en el formulario
-                                público; sus PQRS y agentes se conservan.
+                                público; sus PQRSF y agentes se conservan.
                             </DialogDescription>
                             <Form
                                 key={editing.id}

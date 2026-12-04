@@ -27,11 +27,11 @@ use OpenSpout\Writer\XLSX\Writer;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Descarga de PQRS en Excel (.xlsx) con los filtros de la lista.
+ * Descarga de PQRSF en Excel (.xlsx) con los filtros de la lista.
  *
- * - Una fila por PQRS, con encabezado fijo y filtros de Excel listos.
+ * - Una fila por PQRSF, con encabezado fijo y filtros de Excel listos.
  * - Con varias empresas, la primera columna dice de cuál es cada una.
- * - Se escribe por partes, así que sirve para miles de PQRS sin llenar la
+ * - Se escribe por partes, así que sirve para miles de PQRSF sin llenar la
  *   memoria del servidor.
  * - Todo lo que escribió el ciudadano va como texto: un asunto como
  *   «=HYPERLINK(...)» no se vuelve una fórmula al abrir el archivo.
@@ -57,7 +57,7 @@ final class PqrsExport
     }
 
     /**
-     * Escribe el archivo y devuelve cuántas PQRS quedaron en él.
+     * Escribe el archivo y devuelve cuántas PQRSF quedaron en él.
      *
      * @param  list<Tenant>  $tenants
      * @param  (Closure(Builder<Pqrs>): mixed)|null  $scope
@@ -91,7 +91,7 @@ final class PqrsExport
     private function writeWith(string $temp, string $app, array $tenants, PqrsFilters $filters, string $path, ?User $viewer, ?Closure $scope, array $columns): int
     {
         $options = new Options(tempFolder: $temp, properties: new Properties(
-            title: 'PQRS',
+            title: 'PQRSF',
             application: $app,
             creator: $app,
             lastModifiedBy: $app,
@@ -106,7 +106,7 @@ final class PqrsExport
         $writer->openToFile($path);
 
         $sheet = $writer->getCurrentSheet();
-        $sheet->setName('PQRS');
+        $sheet->setName('PQRSF');
         $sheet->setSheetView(new SheetView(freezeRow: 2));
 
         $header = new Style(

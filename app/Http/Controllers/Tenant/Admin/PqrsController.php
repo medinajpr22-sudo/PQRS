@@ -40,7 +40,7 @@ class PqrsController extends Controller
         $pqrs = $filters->apply(Pqrs::query()->visibleTo($user), $user)
             ->with(['assignee:id,name', 'sede:id,name'])
             ->latest('id')
-            ->paginate(15)
+            ->paginate(10)
             ->withQueryString()
             ->through(fn (Pqrs $p) => self::listItem($p, $types));
 
@@ -52,7 +52,7 @@ class PqrsController extends Controller
             'staff' => self::staffOptions($user),
             'sedes' => self::sedeFilterOptions($user),
             'canExport' => $user->can('export-pqrs'),
-            // Para las píldoras «Todas · Mis PQRS · Sin responsable».
+            // Para las píldoras «Todas · Mis PQRSF · Sin responsable».
             'counts' => [
                 'all' => Pqrs::visibleTo($user)->count(),
                 'mine' => Pqrs::visibleTo($user)->where('assigned_to', $user->id)->count(),
@@ -71,12 +71,12 @@ class PqrsController extends Controller
         $user = $request->user();
         $filters = PqrsFilters::fromRequest($request);
 
-        Log::notice('PQRS descargadas en Excel', ['empresa' => $tenant->id, 'usuario' => $user->id, 'filtros' => $filters->toArray()]);
+        Log::notice('PQRSF descargadas en Excel', ['empresa' => $tenant->id, 'usuario' => $user->id, 'filtros' => $filters->toArray()]);
 
         return $export->download(
             [$tenant],
             $filters,
-            'PQRS '.Str::slug($tenant->name).' '.now()->format('Y-m-d').'.xlsx',
+            'PQRSF '.Str::slug($tenant->name).' '.now()->format('Y-m-d').'.xlsx',
             $user,
             fn ($query) => $query->visibleTo($user),
         );
@@ -103,6 +103,7 @@ class PqrsController extends Controller
                 'requester_document_type_label' => PqrsFormRules::DOCUMENT_TYPES[$pqrs->requester_document_type] ?? null,
                 'requester_document' => $pqrs->requester_document,
                 'requester_phone' => $pqrs->requester_phone,
+                'is_anonymous' => $pqrs->is_anonymous,
                 'health' => self::healthData($pqrs),
                 'description' => $pqrs->description,
                 'extra_fields' => $pqrs->extra_fields ?? [],
@@ -124,7 +125,7 @@ class PqrsController extends Controller
             ],
             // Solo los cambios de estado permitidos desde el estado actual.
             'transitions' => $pqrs->status->transitionOptions(),
-            // Solo quienes pueden ver la sede de esta PQRS pueden ser responsables.
+            // Solo quienes pueden ver la sede de esta PQRSF pueden ser responsables.
             'staff' => self::assignableStaff($pqrs->sede_id),
             'canAssignOthers' => $request->user()->isAdmin(),
             // Límites reales para adjuntar a una respuesta o nota.
@@ -136,6 +137,11 @@ class PqrsController extends Controller
             // Un responsable desactivado o sin la sede no bloquea a los demás.
             'assigneeAvailable' => $pqrs->hasAvailableAssignee(),
             // Cualquier sede activa: si el paciente se equivocó, se traslada.
+            // Tipos a los que se puede reclasificar (los habilitados de la empresa).
+            'types' => collect($tenant->resolvedFormSchema()['types'])
+                ->filter(fn (array $t) => ($t['enabled'] ?? true) || $t['key'] === $pqrs->type)
+                ->map(fn (array $t) => ['value' => $t['key'], 'label' => $t['label']])
+                ->values(),
             'sedes' => Sede::active()->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name]),
         ]);
@@ -187,7 +193,7 @@ class PqrsController extends Controller
     }
 
     /**
-     * Asigna la PQRS a un responsable (o se lo quita).
+     * Asigna la PQRSF a un responsable (o se lo quita).
      */
     public function assign(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
     {
@@ -210,7 +216,27 @@ class PqrsController extends Controller
     }
 
     /**
-     * Traslada la PQRS a otra sede (p. ej. el paciente eligió la sede equivocada).
+     * Reclasifica la PQRSF (p. ej. radicada como queja pero es una felicitación).
+     */
+    public function changeType(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
+    {
+        $data = $request->validate([
+            'type' => ['required', 'string', 'max:30'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ], [], ['type' => 'tipo', 'reason' => 'motivo']);
+
+        /** @var Tenant $tenant */
+        $tenant = tenant();
+
+        $service->changeType($tenant, $pqrs, $data['type'], $request->user(), $data['reason'] ?? null);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Solicitud reclasificada.']);
+
+        return back();
+    }
+
+    /**
+     * Traslada la PQRSF a otra sede (p. ej. el paciente eligió la sede equivocada).
      */
     public function changeSede(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
     {
@@ -242,7 +268,7 @@ class PqrsController extends Controller
     /**
      * Usuarios activos, para filtrar la bandeja por responsable. A un agente
      * solo se le muestran los administradores y los compañeros de sus sedes
-     * (los únicos que pueden tener a cargo las PQRS que él ve).
+     * (los únicos que pueden tener a cargo las PQRSF que él ve).
      *
      * @return Collection<int, array{value: int, label: string}>
      */
@@ -260,7 +286,7 @@ class PqrsController extends Controller
     }
 
     /**
-     * Usuarios activos que pueden ser responsables de una PQRS de esta sede:
+     * Usuarios activos que pueden ser responsables de una PQRSF de esta sede:
      * los administradores y los agentes que atienden la sede.
      *
      * @return Collection<int, array{value: int, label: string}>
