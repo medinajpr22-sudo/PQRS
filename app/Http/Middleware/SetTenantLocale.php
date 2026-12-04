@@ -19,7 +19,7 @@ class SetTenantLocale
         $tenant = tenant();
 
         if ($tenant instanceof Tenant && ! $request->is('admin', 'admin/*')) {
-            app()->setLocale($tenant->locale());
+            app()->setLocale($tenant->portalLocale());
         }
 
         return $next($request);

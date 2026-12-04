@@ -93,7 +93,7 @@ class TenantController extends Controller
     public function update(UpdateTenantRequest $request, Tenant $tenant): RedirectResponse
     {
         $data = $request->validated();
-        $data['locale'] = Locales::normalize($data['locale'] ?? $tenant->locale());
+        $data['locale'] = Locales::normalize($data['locale'] ?? $tenant->portalLocale());
 
         // Si cambia el idioma, los textos que siguen siendo los de fábrica
         // (título del portal, tipos de solicitud…) pasan al nuevo idioma.
@@ -101,7 +101,7 @@ class TenantController extends Controller
             $tenant->theme,
             $tenant->form_schema,
             $data['name'],
-            $tenant->locale(),
+            $tenant->portalLocale(),
             $data['locale'],
         );
 
@@ -187,7 +187,7 @@ class TenantController extends Controller
             'phone' => $tenant->phone,
             'status' => $tenant->status,
             'plan' => $tenant->plan,
-            'locale' => $tenant->locale(),
+            'locale' => $tenant->portalLocale(),
             'radicado_prefix' => $tenant->radicado_prefix,
             'database' => $tenant->databaseName(),
             'domains' => $tenant->domains->pluck('domain')->values(),

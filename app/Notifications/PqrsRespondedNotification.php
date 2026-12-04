@@ -22,7 +22,7 @@ class PqrsRespondedNotification extends QueuedMailNotification
         $this->afterCommit();
         // En el idioma del portal de la empresa, aunque la respuesta se
         // envíe desde el panel (que está en español).
-        $this->locale($tenant->locale());
+        $this->locale($tenant->portalLocale());
     }
 
     public function toMail(object $notifiable): MailMessage

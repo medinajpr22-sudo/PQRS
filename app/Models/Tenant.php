@@ -155,10 +155,13 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     /**
      * Idioma del portal público y de los correos al ciudadano.
+     *
+     * No se llama locale(): Eloquent confundiría el método con una relación
+     * al leer el atributo «locale» y entraría en un ciclo infinito.
      */
-    public function locale(): string
+    public function portalLocale(): string
     {
-        return Locales::normalize($this->getAttribute('locale'));
+        return Locales::normalize($this->getAttributes()['locale'] ?? null);
     }
 
     public function isActive(): bool
@@ -173,7 +176,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
      */
     public function resolvedTheme(): array
     {
-        $theme = array_merge(TenantDefaults::theme($this->name, $this->locale()), $this->theme ?? []);
+        $theme = array_merge(TenantDefaults::theme($this->name, $this->portalLocale()), $this->theme ?? []);
         $theme['logo_url'] = $theme['logo_path'] ? '/storage/'.$theme['logo_path'] : null;
         $theme['icon_url'] = $theme['icon_path'] ? '/storage/'.$theme['icon_path'] : null;
 
@@ -189,7 +192,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
      */
     public function resolvedFormSchema(): array
     {
-        return TenantDefaults::mergeFormSchema($this->form_schema, $this->locale());
+        return TenantDefaults::mergeFormSchema($this->form_schema, $this->portalLocale());
     }
 
     /**

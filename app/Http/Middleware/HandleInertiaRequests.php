@@ -46,7 +46,7 @@ class HandleInertiaRequests extends Middleware
                 'id' => $tenant->id,
                 'name' => $tenant->name,
                 // Idioma del portal público (ver App\Support\Locales).
-                'locale' => $tenant->locale(),
+                'locale' => $tenant->portalLocale(),
                 'theme' => $tenant->resolvedTheme(),
             ] : null,
             'auth' => [

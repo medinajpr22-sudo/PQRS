@@ -5,11 +5,11 @@
    PASS  Tests\Feature\Auth\AuthenticationTest
   ✓ login screen can be rendered                                         0.20s  
   ✓ users can authenticate using the login screen                        0.25s  
-  ✓ users with two factor enabled are redirected to two factor challeng… 0.22s  
-  ✓ users can not authenticate with invalid password                     0.23s  
-  ✓ users can logout                                                     0.02s  
-  ✓ users are rate limited                                               0.02s  
-  ✓ one connection cannot try many accounts in a row                     4.16s  
+  ✓ users with two factor enabled are redirected to two factor challeng… 0.23s  
+  ✓ users can not authenticate with invalid password                     0.24s  
+  ✓ users can logout                                                     0.03s  
+  ✓ users are rate limited                                               0.01s  
+  ✓ one connection cannot try many accounts in a row                     4.18s  
 
    WARN  Tests\Feature\Auth\EmailVerificationTest
   - email verification screen can be rendered → Fortify feature [email-verification] is not enabled.
@@ -29,28 +29,28 @@
   ✓ reset password link can be requested                                 0.22s  
   ✓ reset password screen can be rendered                                0.26s  
   ✓ password can be reset with valid token                               0.26s  
-  ✓ password cannot be reset with invalid token                          0.24s  
+  ✓ password cannot be reset with invalid token                          0.22s  
 
    WARN  Tests\Feature\Auth\RegistrationTest
   - registration screen can be rendered → Fortify feature [registration] is not enabled.
   - new users can register → Fortify feature [registration] is not enabled.
 
    PASS  Tests\Feature\Auth\TwoFactorChallengeTest
-  ✓ two factor challenge redirects to login when not authenticated       0.02s  
-  ✓ two factor challenge can be rendered                                 0.22s  
+  ✓ two factor challenge redirects to login when not authenticated       0.01s  
+  ✓ two factor challenge can be rendered                                 0.23s  
 
    WARN  Tests\Feature\Auth\VerificationNotificationTest
   - sends verification notification → Fortify feature [email-verification] is not enabled.
   - does not send verification notification if email is verified → Fortify feature [email-verification] is not enabled.
 
    PASS  Tests\Feature\BusinessDaysTest
-  ✓ colombian holidays are computed for 2026                             0.02s  
-  ✓ due dates skip weekends and holidays                                 0.02s  
+  ✓ colombian holidays are computed for 2026                             0.01s  
+  ✓ due dates skip weekends and holidays                                 0.01s  
 
    PASS  Tests\Feature\DashboardTest
   ✓ guests are redirected to the login page                              0.02s  
-  ✓ authenticated users can visit the dashboard                          0.03s  
-  ✓ users with an unverified email go straight to the dashboard          0.23s  
+  ✓ authenticated users can visit the dashboard                          0.02s  
+  ✓ users with an unverified email go straight to the dashboard          0.24s  
 
    PASS  Tests\Feature\ExampleTest
   ✓ the central root redirects to the admin dashboard                    0.02s  
@@ -58,12 +58,12 @@
    PASS  Tests\Feature\MicrosoftGraphMailTest
   ✓ emails go out through microsoft 365 with oauth and the whole messag… 0.04s  
   ✓ an expired or revoked permission is renewed once and the email stil… 0.02s  
-  ✓ microsoft errors stop the email with a clear reason                  0.04s  
+  ✓ microsoft errors stop the email with a clear reason                  0.03s  
   ✓ the mail test command explains microsoft errors without showing the… 0.02s  
 
    PASS  Tests\Feature\Settings\ProfileUpdateTest
   ✓ profile page is displayed                                            0.02s  
-  ✓ profile information can be updated                                   0.01s  
+  ✓ profile information can be updated                                   0.02s  
   ✓ email is stored in lowercase so the user can still log in            0.23s  
   ✓ email must be unique regardless of case                              0.03s  
   ✓ email verification status is unchanged when the email address is un… 0.02s  
@@ -74,241 +74,99 @@
    PASS  Tests\Feature\Settings\SecurityTest
   ✓ security page is displayed                                           0.02s  
   ✓ security page requires password confirmation when enabled            0.02s  
-  ✓ security page renders without two factor when feature is disabled    0.02s  
+  ✓ security page renders without two factor when feature is disabled    0.01s  
   ✓ password can be updated                                              0.02s  
-  ✓ correct password must be provided to update password                 0.01s  
+  ✓ correct password must be provided to update password                 0.02s  
 
    PASS  Tests\Feature\SuperAdminsTest
   ✓ managing super admins asks to confirm the password first             0.02s  
   ✓ the list shows every super admin and who has two-step verification   0.02s  
   ✓ a super admin adds another one who can log in right away             0.03s  
-  ✓ changing another super admin password closes their open sessions     0.03s  
+  ✓ changing another super admin password closes their open sessions     0.02s  
   ✓ changing your own password closes your sessions on other devices     0.02s  
-  ✓ your own password is not changed from this page                      0.02s  
+  ✓ your own password is not changed from this page                      0.01s  
   ✓ removing a super admin ends their access, but nobody removes themse… 0.02s  
 
-   FAIL  Tests\Feature\Tenancy\MultiTenantPqrsTest
-  ✓ super admin can create a company with its own database and admin us… 0.23s  
+   PASS  Tests\Feature\Tenancy\MultiTenantPqrsTest
+  ✓ super admin can create a company with its own database and admin us… 0.26s  
   ✓ central admin routes are not reachable from a company domain         0.21s  
-  ✓ each company renders its own form schema                             0.45s  
-  ✓ custom required fields are validated per company                     0.23s  
-  ⨯ a citizen can file a pqrs, gets a radicado and an email              0.21s  
-  ✓ companies never see each other pqrs                                  0.47s  
-  ✓ central admin credentials do not work on a company panel             0.40s  
-  ⨯ staff can answer a pqrs and the citizen is notified                  0.23s  
-  ✓ a suspended company portal is unavailable                            0.20s  
-  ✓ suspending a company twice does not reactivate it                    0.21s  
-  ✓ citizens can download response attachments but never internal note…  0.30s  
-  ⨯ status changes follow the allowed transitions and are always record… 0.30s  
-  ✓ radicado numbers are compared as numbers, not text                   0.24s  
-  ✓ admins assign pqrs to anyone and staff can only take unassigned one… 0.27s  
-  ✓ only company admins manage users and deactivated staff cannot log i… 0.42s  
-  ✓ staff emails are case-insensitive for uniqueness and login           0.23s  
-  ✓ changing a staff password closes that user sessions                  0.20s  
-  ✓ the super admin database name must be valid and unused               0.20s  
-  ✓ citizens must choose an active sede when the company has sedes       0.27s  
-  ✓ agents only see and manage pqrs from their own sedes                 0.31s  
-  ✓ an agent can move a pqrs to another sede and loses access to it      0.25s  
-  ✓ an agent cannot take a colleague pqrs by moving it to another sede   0.24s  
-  ⨯ a note from someone who is not in charge does not change the status  0.26s  
+  ✓ each company renders its own form schema                             0.40s  
+  ✓ custom required fields are validated per company                     0.21s  
+  ✓ a citizen can file a pqrs, gets a radicado and an email              0.20s  
+  ✓ companies never see each other pqrs                                  0.42s  
+  ✓ central admin credentials do not work on a company panel             0.45s  
+  ✓ staff can answer a pqrs and the citizen is notified                  0.20s  
+  ✓ a suspended company portal is unavailable                            0.21s  
+  ✓ suspending a company twice does not reactivate it                    0.22s  
+  ✓ citizens can download response attachments but never internal note…  0.25s  
+  ✓ status changes follow the allowed transitions and are always record… 0.28s  
+  ✓ radicado numbers are compared as numbers, not text                   0.21s  
+  ✓ admins assign pqrs to anyone and staff can only take unassigned one… 0.31s  
+  ✓ only company admins manage users and deactivated staff cannot log i… 0.44s  
+  ✓ staff emails are case-insensitive for uniqueness and login           0.27s  
+  ✓ changing a staff password closes that user sessions                  0.22s  
+  ✓ the super admin database name must be valid and unused               0.22s  
+  ✓ citizens must choose an active sede when the company has sedes       0.23s  
+  ✓ agents only see and manage pqrs from their own sedes                 0.32s  
+  ✓ an agent can move a pqrs to another sede and loses access to it      0.23s  
+  ✓ an agent cannot take a colleague pqrs by moving it to another sede   0.25s  
+  ✓ a note from someone who is not in charge does not change the status  0.28s  
   ✓ a colleague can take over a pqrs whose assignee was deactivated      0.25s  
-  ✓ the company admin assigns sedes and removing one releases the agent… 0.29s  
-  ✓ pqrs without a sede are only visible to the company admin            0.25s  
-  ✓ the super admin edits the name, email and password of a company adm… 0.50s  
-  ✓ company admins cannot use the super admin endpoint                   0.21s  
+  ✓ the company admin assigns sedes and removing one releases the agent… 0.27s  
+  ✓ pqrs without a sede are only visible to the company admin            0.26s  
+  ✓ the super admin edits the name, email and password of a company adm… 0.53s  
+  ✓ company admins cannot use the super admin endpoint                   0.22s  
   ✓ the super admin can choose the salud portal template                 0.22s  
-  ✓ reclamos ask for a risk level only when the company enables it       0.48s  
-  ✓ the tracking form arrives with the radicado from the home bar        0.20s  
-  ✓ each company can have its own admin panel colors                     0.24s  
-  ✓ logging in records the last access shown in the users page           0.21s  
-  ✓ the pqrs form requires the not-a-robot check and each check works o… 0.27s  
-  ✓ a not-a-robot check only works for the company that issued it and e… 0.40s  
+  ✓ reclamos ask for a risk level only when the company enables it       0.45s  
+  ✓ the tracking form arrives with the radicado from the home bar        0.19s  
+  ✓ each company can have its own admin panel colors                     0.21s  
+  ✓ logging in records the last access shown in the users page           0.32s  
+  ✓ the pqrs form requires the not-a-robot check and each check works o… 0.28s  
+  ✓ a not-a-robot check only works for the company that issued it and e… 0.42s  
   ✓ fixing other fields does not spend the not-a-robot check             0.26s  
-  ✓ without the not-a-robot check enabled the form works as before       0.26s  
-  ⨯ only the person in charge answers and agents cannot take a pqrs fro… 0.25s  
-  ✓ the company admin changes its own colors and agents cannot           0.50s  
-  ✓ new pqrs are emailed to the agents of their sede                     0.53s  
-  ✓ companies without sedes email new pqrs to their admins               0.42s  
-  ✓ health companies record the patient, service and attention date      0.40s  
-  ✓ companies outside health do not ask for patient data                 0.41s  
-  ✓ document numbers must match their type                               0.41s  
-  ✓ the hidden trap field stops form robots                              0.37s  
-  ✓ the super admin configures the health section and services           0.43s  
-  ⨯ companies can have a browser icon separate from their logo           1.08s  
-  ✓ answering a pqrs that was just closed does not change who is in cha… 0.41s  
-  ✓ only the person in charge or an admin changes the status             0.47s  
-  ✓ deactivating an agent frees their open pqrs for the rest of the sed… 0.50s  
-  ✓ public tracking limits guesses and does not reveal which radicados…  0.47s  
-  ✓ tracking access expires and can be closed on a shared computer       0.44s  
-  ✓ failed guesses from one connection do not lock the radicado for its… 0.46s  
-  ✓ odd urls answer 404 or show the page instead of failing              0.39s  
-  ✓ what the citizen types never becomes a link or image in the emails   0.49s  
-  ✓ company emails carry the logo inside the message                     0.45s  
-  ✓ citizen text in emails never turns into a link                       0.45s  
-  ✓ queued staff emails are skipped for people who left meanwhile        0.44s  
-  ✓ response attachments that would not fit next to the logo are sent a… 0.51s  
-  ✓ attachments have a size limit per file and for the whole submission  0.70s  
-  ✓ the mail test command can send a sample with a company design        0.51s  
-  ✓ emails show the company name when the logo cannot travel inside the… 0.49s  
-  ✓ emails show the company name when the logo cannot travel inside the… 0.58s  
-  ✓ the dashboard computes the on-time rate in the database              0.49s  
-  ✓ deleting a company removes its database, files and pending emails    0.43s  
+  ✓ without the not-a-robot check enabled the form works as before       0.23s  
+  ✓ only the person in charge answers and agents cannot take a pqrs fro… 0.26s  
+  ✓ the company admin changes its own colors and agents cannot           0.22s  
+  ✓ new pqrs are emailed to the agents of their sede                     0.29s  
+  ✓ companies without sedes email new pqrs to their admins               0.21s  
+  ✓ health companies record the patient, service and attention date      0.27s  
+  ✓ companies outside health do not ask for patient data                 0.20s  
+  ✓ document numbers must match their type                               0.24s  
+  ✓ the hidden trap field stops form robots                              0.19s  
+  ✓ the super admin configures the health section and services           0.22s  
+  ✓ companies can have a browser icon separate from their logo           0.22s  
+  ✓ answering a pqrs that was just closed does not change who is in cha… 0.30s  
+  ✓ only the person in charge or an admin changes the status             0.30s  
+  ✓ deactivating an agent frees their open pqrs for the rest of the sed… 0.25s  
+  ✓ public tracking limits guesses and does not reveal which radicados…  0.27s  
+  ✓ tracking access expires and can be closed on a shared computer       0.24s  
+  ✓ failed guesses from one connection do not lock the radicado for its… 0.21s  
+  ✓ odd urls answer 404 or show the page instead of failing              0.19s  
+  ✓ what the citizen types never becomes a link or image in the emails   0.22s  
+  ✓ company emails carry the logo inside the message                     0.25s  
+  ✓ citizen text in emails never turns into a link                       0.26s  
+  ✓ queued staff emails are skipped for people who left meanwhile        0.30s  
+  ✓ response attachments that would not fit next to the logo are sent a… 0.29s  
+  ✓ attachments have a size limit per file and for the whole submission  0.24s  
+  ✓ the mail test command can send a sample with a company design        0.22s  
+  ✓ emails show the company name when the logo cannot travel inside the… 0.25s  
+  ✓ emails show the company name when the logo cannot travel inside the… 0.25s  
+  ✓ the dashboard computes the on-time rate in the database              0.25s  
+  ✓ deleting a company removes its database, files and pending emails    0.21s  
   ✓ the seeder never creates the super admin with the known password in… 0.02s  
-  ✓ emails go out at the mailbox pace, say they are automatic and repli… 0.39s  
-  ✓ a citizen address only gets a few acknowledgments a day              0.50s  
-  ✓ citizen emails with a typo or a domain that does not receive mail a… 0.51s  
+  ✓ emails go out at the mailbox pace, say they are automatic and repli… 0.22s  
+  ✓ a citizen address only gets a few acknowledgments a day              0.23s  
+  ✓ citizen emails with a typo or a domain that does not receive mail a… 0.23s  
   ✓ the mail test command explains why sending failed                    0.02s  
-  ✓ a filed pqrs reaches the citizen and the team through microsoft 365  0.48s  
-  ⨯ a company admin downloads the filtered pqrs list in excel            0.50s  
-  ✓ the super admin sees each company pqrs list with its filters         0.97s  
-  ✓ the super admin downloads one company or all of them in excel        1.20s  
-  ✓ the super admin deletes pqrs with a reason, files included, and it…  0.65s  
+  ✓ a filed pqrs reaches the citizen and the team through microsoft 365  0.27s  
+  ✓ a company admin downloads the filtered pqrs list in excel            0.27s  
+  ✓ the super admin sees each company pqrs list with its filters         0.42s  
+  ✓ the super admin downloads one company or all of them in excel        0.46s  
+  ✓ the super admin deletes pqrs with a reason, files included, and it…  0.26s  
   ✓ the browser gets the security headers                                0.02s  
-  ✓ old office files that can carry macros are rejected                  0.65s  
-  ✓ admins and agents find the help desk in their panel                  0.56s  
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > a citizen can file a…    
-  Failed asserting that two variables reference the same object.
-  -App\Enums\PqrsStatus Enum #12964 (Radicada, 'radicada')
-  +App\Enums\PqrsStatus Enum #12958 (EnTramite, 'en_tramite')
-  
+  ✓ old office files that can carry macros are rejected                  0.22s  
+  ✓ admins and agents find the help desk in their panel                  0.24s  
 
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:198
-    194▕ 
-    195▕     $pqrs = $tenant->run(fn () => Pqrs::sole());
-    196▕ 
-    197▕     expect($pqrs->radicado)->toBe('DEL-'.now()->year.'-00001')
-  ➜ 198▕         ->and($pqrs->status)->toBe(PqrsStatus::Radicada)
-    199▕         ->and($pqrs->requester_email)->toBe('ciudadano@example.com')
-    200▕         ->and($pqrs->due_at->isAfter(now()->addDays(14)))->toBeTrue();
-    201▕ 
-    202▕     Notification::assertSentOnDemand(PqrsReceivedNotification::class);
-
-  1   tests/Feature/Tenancy/MultiTenantPqrsTest.php:198
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > staff can answer a pq…   
-  Failed asserting that two variables reference the same object.
-  -App\Enums\PqrsStatus Enum #13018 (Respondida, 'respondida')
-  +App\Enums\PqrsStatus Enum #13012 (Cerrada, 'cerrada')
-  
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:258
-    254▕         ->assertSessionHasNoErrors();
-    255▕ 
-    256▕     $pqrs = $tenant->run(fn () => Pqrs::sole());
-    257▕ 
-  ➜ 258▕     expect($pqrs->status)->toBe(PqrsStatus::Respondida)
-    259▕         ->and($pqrs->responded_at)->not->toBeNull()
-    260▕         ->and($pqrs->assigned_to)->toBe($staff->id);
-    261▕ 
-    262▕     Notification::assertSentOnDemand(PqrsRespondedNotification::class);
-
-  1   tests/Feature/Tenancy/MultiTenantPqrsTest.php:258
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > status changes follow…   
-  Failed asserting that 2 is identical to 3.
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:355
-    351▕     $pqrs = $tenant->run(fn () => Pqrs::sole()->load('activities'));
-    352▕ 
-    353▕     expect($pqrs->status)->toBe(PqrsStatus::EnTramite)
-    354▕         ->and($pqrs->closed_at)->toBeNull()
-  ➜ 355▕         ->and($pqrs->activities->where('type', 'status_changed')->count())->toBe(3);
-    356▕ });
-    357▕ 
-    358▕ test('radicado numbers are compared as numbers, not text', function () {
-    359▕     Notification::fake();
-
-  1   tests/Feature/Tenancy/MultiTenantPqrsTest.php:355
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > a note from someone w…   
-  Failed asserting that two variables reference the same object.
-  -App\Enums\PqrsStatus Enum #12964 (Radicada, 'radicada')
-  +App\Enums\PqrsStatus Enum #12958 (EnTramite, 'en_tramite')
-  
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:654
-    650▕     $this->actingAs($luis)
-    651▕         ->post(portal($tenant, "admin/pqrs/{$radicado}/actividades"), ['type' => 'note', 'body' => 'Llamé al paciente.'])
-    652▕         ->assertSessionHasNoErrors();
-    653▕ 
-  ➜ 654▕     expect($tenant->run(fn () => Pqrs::sole()->status))->toBe(PqrsStatus::Radicada);
-    655▕ 
-    656▕     // La de su responsable sí la pone «En trámite».
-    657▕     $this->actingAs($ana)->post(portal($tenant, "admin/pqrs/{$radicado}/actividades"), ['type' => 'note', 'body' => 'Revisando la agenda.']);
-    658▕
-
-  1   tests/Feature/Tenancy/MultiTenantPqrsTest.php:654
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > only the person in ch…   
-  Session has unexpected errors: 
-
-{
-    "default": [
-        "La solicitud está terminada. Reábrela (con un motivo) antes de enviar una nueva respuesta."
-    ]
-}
-Failed asserting that true is false.
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:1041
-    1037▕     $this->actingAs($ana)->post($reply, ['type' => 'response', 'take' => '1', 'body' => 'Intento responder la de Juan.'])->assertSessionHasErrors('body');
-    1038▕     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($juan->id);
-    1039▕ 
-    1040▕     // El administrador sí puede asumirla para responder.
-  ➜ 1041▕     $this->actingAs($admin)->post($reply, ['type' => 'response', 'take' => '1', 'body' => 'Complemento de la respuesta.'])->assertSessionHasNoErrors();
-    1042▕     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($admin->id);
-    1043▕ });
-    1044▕ 
-    1045▕ test('the company admin changes its own colors and agents cannot', function () {
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > companies can have a…    
-  Expected: <!DOCTYPE html>\n
-  <html lang="en">\n
-  <head>\n
-  ... (15800 more lines)
-
-  To contain: <link rel="icon" href="/storage/tenants/icono/JsUXIo8g3rfQI5JM5vgDxQAtemLa33Wn1e05DdqL.png">" [ASCII](length: 92).
-  
-  The following exception occurred during the last request:
-  ... (270 more lines)
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:1264
-    1260▕     $this->actingAs($superAdmin)
-    1261▕         ->post($update, [...$base, 'logo' => $png('logo.png')])
-    1262▕         ->assertSessionHasNoErrors();
-    1263▕     $logo = Tenant::find('icono')->resolvedTheme()['logo_url'];
-  ➜ 1264▕     $this->get(portal($tenant))->assertSee('<link rel="icon" href="'.$logo.'">', false);
-    1265▕ 
-    1266▕     // Con ícono, la pestaña usa el ícono y el logo no cambia.
-    1267▕     $this->post($update, [...$base, 'icon' => $png('icono.png')])
-    1268▕         ->assertSessionHasNoErrors();
-
-  ────────────────────────────────────────────────────────────────────────────  
-   FAILED  Tests\Feature\Tenancy\MultiTenantPqrsTest > a company admin downl…   
-  Failed asserting that two strings are identical.
-  -'Radicada'
-  +'En trámite'
-  
-
-  at tests/Feature/Tenancy/MultiTenantPqrsTest.php:1871
-    1867▕ 
-    1868▕     expect($rows)->toHaveCount(2)
-    1869▕         ->and($header)->toContain('Radicado', 'Sede', 'Cumplimiento', 'Paciente', 'EPS')->not->toContain('Empresa')
-    1870▕         ->and($row['Sede'])->toBe('Norte')
-  ➜ 1871▕         ->and($row['Estado'])->toBe('Radicada')
-    1872▕         ->and($row['Cumplimiento'])->toBe('En plazo')
-    1873▕         ->and($row['Asunto'])->toBe('=HYPERLINK("https://malo.example","Clic")')
-    1874▕         // Lo que escribe el ciudadano nunca es una fórmula de Excel.
-    1875▕         ->and($xml)->not->toContain('<f>');
-
-  1   tests/Feature/Tenancy/MultiTenantPqrsTest.php:1871
-
-
-  Tests:    7 failed, 11 skipped, 118 passed (995 assertions)
-  Duration: 38.07s
+  Tests:    11 skipped, 125 passed (1021 assertions)
+  Duration: 27.75s
 
