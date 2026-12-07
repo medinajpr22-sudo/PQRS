@@ -1,5 +1,6 @@
 import { Form, Head } from '@inertiajs/react';
 import InputError from '@/components/input-error';
+import { MicrosoftLoginButton } from '@/components/microsoft-login-button';
 import PasswordInput from '@/components/password-input';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
@@ -14,9 +15,15 @@ import PasskeyVerify from '@/components/passkey-verify';
 type Props = {
     status?: string;
     canResetPassword: boolean;
+    /** Inicio de sesión con Microsoft (Entra ID) habilitado. */
+    microsoftLogin?: boolean;
 };
 
-export default function Login({ status, canResetPassword }: Props) {
+export default function Login({
+    status,
+    canResetPassword,
+    microsoftLogin = false,
+}: Props) {
     return (
         <>
             <Head title="Iniciar sesión" />
@@ -89,6 +96,9 @@ export default function Login({ status, canResetPassword }: Props) {
                                 {processing && <Spinner />}
                                 Entrar
                             </Button>
+                            {microsoftLogin && (
+                                <MicrosoftLoginButton href="/auth/microsoft" />
+                            )}
                         </div>
                     </>
                 )}

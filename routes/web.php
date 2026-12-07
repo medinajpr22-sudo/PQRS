@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\MicrosoftLoginController;
 use App\Http\Controllers\Central\DashboardController;
 use App\Http\Controllers\Central\PqrsController;
 use App\Http\Controllers\Central\SuperAdminController;
@@ -23,6 +24,15 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::middleware('central')->group(function () {
+    // Iniciar sesión con Microsoft (Entra ID). El callback también atiende
+    // a las empresas: Microsoft solo vuelve a una URL registrada.
+    Route::get('auth/microsoft', [MicrosoftLoginController::class, 'redirect'])
+        ->middleware(['guest', 'throttle:login'])
+        ->name('microsoft.redirect');
+    Route::get('auth/microsoft/callback', [MicrosoftLoginController::class, 'callback'])
+        ->middleware('throttle:login')
+        ->name('microsoft.callback');
+
     Route::middleware('auth')->group(function () {
         Route::get('dashboard', DashboardController::class)->name('dashboard');
 

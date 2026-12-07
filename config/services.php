@@ -28,6 +28,23 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    | Inicio de sesión con Microsoft (Entra ID) en el panel central y en el
+    | de cada empresa. Por defecto usa el mismo registro de aplicación que
+    | el correo (MICROSOFT_GRAPH_*), con el permiso delegado User.Read y la
+    | URL de retorno <APP_URL>/auth/microsoft/callback. Ver docs/ENTRA-ID.md.
+    */
+    'microsoft_login' => [
+        'enabled' => (bool) env('MICROSOFT_LOGIN_ENABLED', false),
+        // Id del directorio de tu organización (solo sus cuentas) u
+        // «organizations» (cuentas de trabajo de cualquier organización).
+        'tenant' => env('MICROSOFT_LOGIN_TENANT', env('MICROSOFT_GRAPH_TENANT_ID', 'organizations')),
+        'client_id' => env('MICROSOFT_LOGIN_CLIENT_ID', env('MICROSOFT_GRAPH_CLIENT_ID')),
+        'client_secret' => env('MICROSOFT_LOGIN_CLIENT_SECRET', env('MICROSOFT_GRAPH_CLIENT_SECRET')),
+        // Si se deja vacío: <APP_URL>/auth/microsoft/callback (dominio central).
+        'redirect' => env('MICROSOFT_LOGIN_REDIRECT_URI'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

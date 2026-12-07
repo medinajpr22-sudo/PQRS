@@ -52,6 +52,8 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/login', [
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
+            // Botón «Iniciar sesión con Microsoft» (Entra ID).
+            'microsoftLogin' => app(\App\Services\MicrosoftLogin::class)->enabled(),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [

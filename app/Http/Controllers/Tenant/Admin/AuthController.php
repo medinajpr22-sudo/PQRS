@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Tenant\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Auth\MicrosoftLoginController;
 use App\Models\User;
+use App\Services\MicrosoftLogin;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,9 +19,63 @@ use Inertia\Response;
  */
 class AuthController extends Controller
 {
-    public function create(): Response
+    public function create(Request $request, MicrosoftLogin $microsoft): Response
     {
-        return Inertia::render('tenant/admin/login');
+        return Inertia::render('tenant/admin/login', [
+            'microsoftLogin' => $microsoft->enabled(),
+            // Error que trae de vuelta el inicio con Microsoft.
+            'microsoftError' => is_string($e = $request->query('microsoft_error'))
+                && in_array($e, [MicrosoftLoginController::NO_ACCOUNT, MicrosoftLoginController::FAILED], true) ? $e : null,
+        ]);
+    }
+
+    /**
+     * Botón «Iniciar sesión con Microsoft». Microsoft vuelve al dominio
+     * central y este nos devuelve el correo verificado (microsoftComplete).
+     */
+    public function microsoftRedirect(Request $request, MicrosoftLogin $microsoft): RedirectResponse
+    {
+        abort_unless($microsoft->enabled(), 404);
+
+        $nonce = Str::random(40);
+        $request->session()->put('microsoft_login.nonce', $nonce);
+
+        return redirect()->away($microsoft->authorizeUrl([
+            'target' => 'tenant',
+            'tenant' => tenant('id'),
+            'host' => $request->getHttpHost(),
+            'scheme' => $request->getScheme(),
+            'nonce' => $nonce,
+        ]));
+    }
+
+    /**
+     * Termina el inicio con Microsoft: solo entra quien ya es usuario
+     * activo de la empresa con ese correo.
+     */
+    public function microsoftComplete(Request $request, MicrosoftLogin $microsoft): RedirectResponse
+    {
+        abort_unless($microsoft->enabled(), 404);
+
+        $pass = $microsoft->readHandoff($request->query('t'));
+        $nonce = (string) $request->session()->pull('microsoft_login.nonce');
+
+        // El pase debe ser de esta empresa y de este mismo navegador.
+        if ($pass === null || $pass['tenant'] !== tenant('id') || $nonce === '' || ! hash_equals($nonce, (string) $pass['nonce'])) {
+            return to_route('tenant.admin.login')->withErrors(['email' => MicrosoftLoginController::FAILED]);
+        }
+
+        $user = User::where('email', Str::lower($pass['email']))->first();
+
+        if ($user === null || ! $user->is_active) {
+            return to_route('tenant.admin.login')->withErrors(['email' => MicrosoftLoginController::NO_ACCOUNT]);
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $user->forceFill(['last_login_at' => now()])->saveQuietly();
+
+        return redirect()->intended(route('tenant.admin.dashboard'));
     }
 
     public function store(Request $request): RedirectResponse

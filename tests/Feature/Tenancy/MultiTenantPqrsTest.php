@@ -2063,3 +2063,128 @@ test('admins and agents find the help desk in their panel', function () {
             ->where('company', 'Empresa ayuda'));
     }
 });
+
+/*
+|--------------------------------------------------------------------------
+| Inicio de sesión con Microsoft (Entra ID)
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * Activa el inicio con Microsoft y simula sus respuestas: el correo que
+ * devuelve Microsoft Graph es $email.
+ */
+function fakeMicrosoft(string $email): void
+{
+    config(['services.microsoft_login' => [
+        'enabled' => true,
+        'tenant' => 'organizations',
+        'client_id' => 'client-id',
+        'client_secret' => 'secret',
+        'redirect' => null,
+    ]]);
+
+    Http::fake([
+        'login.microsoftonline.com/*' => Http::response(['access_token' => 'token-de-prueba']),
+        'graph.microsoft.com/*' => Http::response(['mail' => $email, 'userPrincipalName' => $email]),
+    ]);
+}
+
+/**
+ * Estado cifrado que la app le manda a Microsoft (sale en la redirección).
+ *
+ * @return array{0: string, 1: array<string, mixed>}
+ */
+function microsoftState(\Illuminate\Testing\TestResponse $response): array
+{
+    $location = (string) $response->headers->get('Location');
+    expect($location)->toStartWith('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize');
+    parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+
+    return [$query['state'], app(\App\Services\MicrosoftLogin::class)->readState($query['state'])];
+}
+
+test('company staff sign in with microsoft only if they already exist', function () {
+    $tenant = makeCompany('entra');
+    $callback = route('microsoft.callback');
+
+    // Sin configurar, el botón no aparece y la ruta no existe.
+    $this->get(portal($tenant, 'admin/login'))
+        ->assertInertia(fn (Assert $page) => $page->where('microsoftLogin', false));
+    $this->get(portal($tenant, 'admin/login/microsoft'))->assertNotFound();
+
+    // Un usuario de la empresa (Microsoft devuelve el correo en mayúsculas).
+    fakeMicrosoft('Admin@Entra.test');
+    $this->get(portal($tenant, 'admin/login'))
+        ->assertInertia(fn (Assert $page) => $page->where('microsoftLogin', true));
+
+    [$state, $data] = microsoftState($this->get(portal($tenant, 'admin/login/microsoft')));
+    expect($data)->toMatchArray(['target' => 'tenant', 'tenant' => 'entra']);
+
+    // Microsoft vuelve al dominio central, que devuelve el pase a la empresa.
+    $complete = (string) $this->get($callback.'?code=abc&state='.urlencode($state))->headers->get('Location');
+    expect($complete)->toStartWith(portal($tenant, 'admin/login/microsoft/completar?t='));
+
+    // Desde otro navegador (sin el número de su sesión) el pase no sirve.
+    $this->flushSession();
+    $this->get($complete)->assertRedirect(portal($tenant, 'admin/login'))->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get($complete)
+        ->assertRedirect(portal($tenant, 'admin'));
+    expect(auth()->user()?->email)->toBe('admin@entra.test')
+        ->and($tenant->run(fn () => User::first()->last_login_at))->not->toBeNull();
+});
+
+test('microsoft accounts without a user or deactivated cannot sign in', function () {
+    $tenant = makeCompany('entrados');
+    $callback = route('microsoft.callback');
+    $tenant->run(fn () => makeStaff('inactivo')->forceFill(['is_active' => false])->save());
+
+    foreach (['nadie@otra.test', 'inactivo@staff.test'] as $email) {
+        fakeMicrosoft($email);
+        [$state, $data] = microsoftState($this->get(portal($tenant, 'admin/login/microsoft')));
+        $complete = (string) $this->get($callback.'?code=abc&state='.urlencode($state))->headers->get('Location');
+
+        $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+            ->get($complete)
+            ->assertRedirect(portal($tenant, 'admin/login'))
+            ->assertSessionHasErrors(['email' => \App\Http\Controllers\Auth\MicrosoftLoginController::NO_ACCOUNT]);
+        $this->assertGuest();
+    }
+
+    // Un estado alterado o vencido no sirve.
+    $this->get($callback.'?code=abc&state=falso')->assertRedirect(route('login'))->assertSessionHasErrors('email');
+});
+
+test('the microsoft pass only works for the company that asked for it', function () {
+    [$uno, $dos] = [makeCompany('entrauno'), makeCompany('entrados2')];
+    $callback = route('microsoft.callback');
+    fakeMicrosoft('admin@entrauno.test');
+
+    [$state, $data] = microsoftState($this->get(portal($uno, 'admin/login/microsoft')));
+    $complete = (string) $this->get($callback.'?code=abc&state='.urlencode($state))->headers->get('Location');
+    $token = (string) str($complete)->after('t=');
+
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get(portal($dos, 'admin/login/microsoft/completar?t='.$token))
+        ->assertSessionHasErrors('email');
+    $this->assertGuest();
+});
+
+test('the super admin can sign in with microsoft', function () {
+    $user = User::factory()->create(['email' => 'super@plataforma.test']);
+    $redirect = route('microsoft.redirect');
+    $callback = route('microsoft.callback');
+    fakeMicrosoft('SUPER@plataforma.test');
+
+    $this->get(route('login'))->assertInertia(fn (Assert $page) => $page->where('microsoftLogin', true));
+    [$state, $data] = microsoftState($this->get($redirect));
+    expect($data['target'])->toBe('central');
+
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get($callback.'?code=abc&state='.urlencode($state))
+        ->assertRedirect(route('dashboard'));
+    $this->assertAuthenticatedAs($user);
+});

@@ -1,6 +1,7 @@
 import { Form, Head, usePage } from '@inertiajs/react';
 import AuthController from '@/actions/App/Http/Controllers/Tenant/Admin/AuthController';
 import InputError from '@/components/input-error';
+import { MicrosoftLoginButton } from '@/components/microsoft-login-button';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -8,7 +9,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 
-export default function TenantLogin() {
+export default function TenantLogin({
+    microsoftLogin = false,
+    microsoftError = null,
+}: {
+    microsoftLogin?: boolean;
+    microsoftError?: string | null;
+}) {
     const { tenant } = usePage().props;
 
     return (
@@ -41,7 +48,9 @@ export default function TenantLogin() {
                                 autoFocus
                                 autoComplete="email"
                             />
-                            <InputError message={errors.email} />
+                            <InputError
+                                message={errors.email ?? microsoftError ?? undefined}
+                            />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="password">Contraseña</Label>
@@ -65,6 +74,9 @@ export default function TenantLogin() {
                             {processing && <Spinner />}
                             Entrar
                         </Button>
+                        {microsoftLogin && (
+                            <MicrosoftLoginButton href="/admin/login/microsoft" />
+                        )}
                         <a
                             href="/"
                             className="text-center text-sm text-muted-foreground hover:text-foreground"
