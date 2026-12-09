@@ -88,6 +88,8 @@ export function ThemeEditor({
         remove_logo: false,
         icon: null as File | null,
         remove_icon: false,
+        login_image: null as File | null,
+        remove_login_image: false,
     });
 
     const font = fonts.find((f) => f.value === form.data.font);
@@ -129,6 +131,18 @@ export function ThemeEditor({
         ? null
         : (iconPreview ?? theme.icon_url ?? null);
 
+    const loginPreview = useMemo(
+        () =>
+            form.data.login_image
+                ? URL.createObjectURL(form.data.login_image)
+                : null,
+        [form.data.login_image],
+    );
+
+    const currentLogin = form.data.remove_login_image
+        ? null
+        : (loginPreview ?? theme.login_image_url ?? null);
+
     const previewTheme: TenantTheme = {
         ...theme,
         ...form.data,
@@ -148,6 +162,8 @@ export function ThemeEditor({
                     remove_logo: false,
                     icon: null,
                     remove_icon: false,
+                    login_image: null,
+                    remove_login_image: false,
                 })),
         });
     };
@@ -242,6 +258,34 @@ export function ThemeEditor({
                         >
                             <BrowserTabPreview
                                 icon={currentIcon ?? currentLogo}
+                                title={tenantName}
+                            />
+                        </ImagePicker>
+
+                        <ImagePicker
+                            label="Fondo del inicio de sesión"
+                            buttonLabel="Subir imagen"
+                            current={currentLogin}
+                            accept="image/png,image/jpeg,image/webp"
+                            hint="Foto grande a la izquierda del login del panel de la empresa. Horizontal, ideal 1920 × 1080 px o más; PNG, JPG o WEBP, máximo 4 MB. Deja el motivo principal arriba a la izquierda: abajo va el nombre de la empresa. Si no subes una, se usa la de la plataforma."
+                            error={form.errors.login_image}
+                            onPick={(file) =>
+                                form.setData((d) => ({
+                                    ...d,
+                                    login_image: file,
+                                    remove_login_image: false,
+                                }))
+                            }
+                            onRemove={() =>
+                                form.setData((d) => ({
+                                    ...d,
+                                    login_image: null,
+                                    remove_login_image: true,
+                                }))
+                            }
+                        >
+                            <LoginPreview
+                                image={currentLogin ?? DEFAULT_LOGIN_IMAGE}
                                 title={tenantName}
                             />
                         </ImagePicker>
@@ -550,6 +594,36 @@ function LayoutThumb({
 /**
  * Imagen de la marca (logo o ícono) con vista previa, subir y quitar.
  */
+/** Imagen del login cuando la empresa no sube una (la de la plataforma). */
+const DEFAULT_LOGIN_IMAGE = '/images/login-momentum.webp';
+
+/** Miniatura de cómo queda el login: imagen a la izquierda, formulario a la derecha. */
+function LoginPreview({ image, title }: { image: string; title: string }) {
+    return (
+        <div
+            aria-hidden
+            className="flex h-16 w-28 overflow-hidden rounded-lg border bg-white shadow-sm"
+        >
+            <div className="relative w-[55%] overflow-hidden bg-zinc-800">
+                <img
+                    src={image}
+                    alt=""
+                    className="absolute inset-0 size-full object-cover object-[0%_20%]"
+                />
+                <span className="absolute inset-x-1 bottom-1 truncate text-[6px] leading-tight font-bold text-white drop-shadow">
+                    {title}
+                </span>
+            </div>
+            <div className="flex flex-1 flex-col justify-center gap-1 px-1.5">
+                <span className="h-1 w-3/4 rounded bg-zinc-300" />
+                <span className="h-2 rounded bg-zinc-200" />
+                <span className="h-2 rounded bg-zinc-200" />
+                <span className="h-2 rounded bg-zinc-400" />
+            </div>
+        </div>
+    );
+}
+
 function ImagePicker({
     label,
     buttonLabel,

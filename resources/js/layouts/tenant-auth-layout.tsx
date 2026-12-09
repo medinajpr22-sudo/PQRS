@@ -26,6 +26,8 @@ export default function TenantAuthLayout({
                 accent={tenant.theme.panel_accent}
             />
             <PanelAuthShell
+                heading={tenant.name}
+                imageUrl={tenant.theme.login_image_url}
                 brand={
                     <PanelBrand
                         name={tenant.name}

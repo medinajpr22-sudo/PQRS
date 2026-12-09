@@ -13,6 +13,9 @@ export type TenantTheme = {
     /** Ícono de la pestaña del navegador; si no hay, se usa el logo. */
     icon_path?: string | null;
     icon_url?: string | null;
+    /** Fondo del inicio de sesión del panel; si no hay, el de la plataforma. */
+    login_image_path?: string | null;
+    login_image_url?: string | null;
     hero_title: string;
     hero_subtitle: string;
     footer_text: string;

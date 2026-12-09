@@ -37,6 +37,9 @@ class UpdateTenantThemeRequest extends FormRequest
             // Sin SVG: se sirve desde nuestro dominio y podría traer scripts.
             'icon' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,ico', 'max:1024'],
             'remove_icon' => ['nullable', 'boolean'],
+            // Fondo del inicio de sesión: foto grande, hasta 4 MB.
+            'login_image' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:4096'],
+            'remove_login_image' => ['nullable', 'boolean'],
         ];
     }
 
@@ -57,6 +60,7 @@ class UpdateTenantThemeRequest extends FormRequest
             'footer_text' => 'texto del pie de página',
             'website_url' => 'sitio web',
             'icon' => 'ícono',
+            'login_image' => 'imagen del inicio de sesión',
         ];
     }
 }

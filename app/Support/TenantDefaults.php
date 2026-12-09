@@ -43,6 +43,8 @@ class TenantDefaults
             'logo_path' => null,
             // Ícono de la pestaña del navegador (favicon). Si no hay, se usa el logo.
             'icon_path' => null,
+            // Fondo del inicio de sesión del panel. Si no hay, la imagen de la plataforma.
+            'login_image_path' => null,
             'hero_title' => $t('hero_title'),
             'hero_subtitle' => $companyName !== ''
                 ? $t('hero_subtitle', ['company' => $companyName])

@@ -15,21 +15,25 @@ class TenantThemeController extends Controller
 {
     public function update(UpdateTenantThemeRequest $request, Tenant $tenant): RedirectResponse
     {
-        $data = $request->safe()->except(['logo', 'remove_logo', 'icon', 'remove_icon']);
+        $data = $request->safe()->except(['logo', 'remove_logo', 'icon', 'remove_icon', 'login_image', 'remove_login_image']);
         $theme = $tenant->resolvedTheme();
-        $old = ['logo' => $theme['logo_path'], 'icon' => $theme['icon_path'] ?? null];
+        $old = [
+            'logo' => $theme['logo_path'],
+            'icon' => $theme['icon_path'] ?? null,
+            'login_image' => $theme['login_image_path'] ?? null,
+        ];
         $new = [];
 
         // Primero se guardan los archivos nuevos y el diseño; los viejos se
         // borran solo al final. Si algo falla a mitad de camino, el portal
         // sigue mostrando la imagen anterior (y no queda un archivo suelto).
         try {
-            foreach (['logo', 'icon'] as $field) {
+            foreach (['logo', 'icon', 'login_image'] as $field) {
                 $new[$field] = $this->newImagePath($request, $tenant, $field, $old[$field]);
             }
 
             $tenant->theme = [
-                ...collect($theme)->except(['logo_url', 'icon_url', 'font_family', 'font_url'])->all(),
+                ...collect($theme)->except(['logo_url', 'icon_url', 'login_image_url', 'font_family', 'font_url'])->all(),
                 ...$data,
                 'footer_text' => $data['footer_text'] ?? '',
                 'website_url' => $data['website_url'] ?? '',
@@ -38,6 +42,8 @@ class TenantThemeController extends Controller
                 'logo_path' => $new['logo'],
                 // Ícono: solo la pestaña del navegador y el acceso directo del celular.
                 'icon_path' => $new['icon'],
+                // Fondo del inicio de sesión del panel (si no hay, la imagen de la plataforma).
+                'login_image_path' => $new['login_image'],
             ];
             $tenant->save();
         } catch (Throwable $e) {

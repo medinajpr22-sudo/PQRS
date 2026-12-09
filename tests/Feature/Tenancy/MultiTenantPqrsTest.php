@@ -2188,3 +2188,38 @@ test('the super admin can sign in with microsoft', function () {
         ->assertRedirect(route('dashboard'));
     $this->assertAuthenticatedAs($user);
 });
+
+test('companies can have their own login background', function () {
+    Storage::fake('public');
+    $superAdmin = User::factory()->create();
+    $tenant = makeCompany('fondo');
+    $png = fn (string $name) => UploadedFile::fake()->createWithContent($name, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='));
+    $update = route('tenants.theme.update', $tenant);
+    $base = ['layout' => 'corporate', 'primary_color' => '#1d4ed8', 'accent_color' => '#f59e0b', 'font' => 'circe-rounded', 'hero_title' => 'PQRS'];
+
+    // Sin imagen propia, el login usa la de la plataforma.
+    expect(Tenant::find('fondo')->resolvedTheme()['login_image_url'])->toBeNull();
+
+    $this->actingAs($superAdmin)
+        ->post($update, [...$base, 'login_image' => $png('fondo.png')])
+        ->assertSessionHasNoErrors();
+    $theme = Tenant::find('fondo')->resolvedTheme();
+    Storage::disk('public')->assertExists($theme['login_image_path']);
+
+    tenancy()->end();
+    // La empresa la recibe en su tema (el login del panel la usa de fondo).
+    $this->get(portal($tenant))
+        ->assertInertia(fn (Assert $page) => $page->where('tenant.theme.login_image_url', $theme['login_image_url']));
+
+    // Guardar otra cosa no la borra; quitarla sí (y borra el archivo).
+    $this->post($update, [...$base, 'hero_title' => 'Otro título'])->assertSessionHasNoErrors();
+    expect(Tenant::find('fondo')->resolvedTheme()['login_image_path'])->toBe($theme['login_image_path']);
+
+    $this->post($update, [...$base, 'remove_login_image' => '1'])->assertSessionHasNoErrors();
+    expect(Tenant::find('fondo')->resolvedTheme()['login_image_url'])->toBeNull();
+    Storage::disk('public')->assertMissing($theme['login_image_path']);
+
+    // Solo imágenes.
+    $this->post($update, [...$base, 'login_image' => UploadedFile::fake()->create('fondo.svg', 2, 'image/svg+xml')])
+        ->assertSessionHasErrors('login_image');
+});

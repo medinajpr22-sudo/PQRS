@@ -1,7 +1,10 @@
 import { Form, Head, usePage } from '@inertiajs/react';
 import AuthController from '@/actions/App/Http/Controllers/Tenant/Admin/AuthController';
 import InputError from '@/components/input-error';
-import { MicrosoftLoginButton } from '@/components/microsoft-login-button';
+import {
+    AuthDivider,
+    MicrosoftLoginButton,
+} from '@/components/microsoft-login-button';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,14 +25,21 @@ export default function TenantLogin({
         <>
             <Head title="Acceso del personal" />
 
-            <div className="mt-6 mb-6">
+            <div className="mt-8 mb-7">
                 <h1 className="text-3xl font-bold tracking-tight">
-                    Panel de PQRSF
+                    Iniciar sesión
                 </h1>
-                <p className="mt-1 text-muted-foreground">
-                    Inicia sesión para continuar en {tenant?.name}.
+                <p className="mt-1.5 text-muted-foreground">
+                    Panel de PQRSF de {tenant?.name}.
                 </p>
             </div>
+
+            {microsoftLogin && (
+                <>
+                    <MicrosoftLoginButton href="/admin/login/microsoft" />
+                    <AuthDivider>o con correo y contraseña</AuthDivider>
+                </>
+            )}
 
             <Form
                 {...AuthController.store.form()}
@@ -68,15 +78,13 @@ export default function TenantLogin({
                         </div>
                         <Button
                             type="submit"
-                            className="h-11 w-full rounded-xl text-base font-bold shadow-md"
+                            variant={microsoftLogin ? 'outline' : 'default'}
+                            className="h-11 w-full rounded-xl text-base font-bold"
                             disabled={processing}
                         >
                             {processing && <Spinner />}
                             Entrar
                         </Button>
-                        {microsoftLogin && (
-                            <MicrosoftLoginButton href="/admin/login/microsoft" />
-                        )}
                         <a
                             href="/"
                             className="text-center text-sm text-muted-foreground hover:text-foreground"

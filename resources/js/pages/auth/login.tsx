@@ -1,6 +1,9 @@
 import { Form, Head } from '@inertiajs/react';
 import InputError from '@/components/input-error';
-import { MicrosoftLoginButton } from '@/components/microsoft-login-button';
+import {
+    AuthDivider,
+    MicrosoftLoginButton,
+} from '@/components/microsoft-login-button';
 import PasswordInput from '@/components/password-input';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
@@ -27,6 +30,13 @@ export default function Login({
     return (
         <>
             <Head title="Iniciar sesión" />
+
+            {microsoftLogin && (
+                <>
+                    <MicrosoftLoginButton href="/auth/microsoft" />
+                    <AuthDivider>o con correo y contraseña</AuthDivider>
+                </>
+            )}
 
             <Form
                 {...store.form()}
@@ -88,7 +98,8 @@ export default function Login({
 
                             <Button
                                 type="submit"
-                                className="mt-2 h-11 w-full rounded-xl text-base font-bold shadow-md"
+                                variant={microsoftLogin ? 'outline' : 'default'}
+                                className="mt-2 h-11 w-full rounded-xl text-base font-bold"
                                 tabIndex={4}
                                 disabled={processing}
                                 data-test="login-button"
@@ -96,9 +107,6 @@ export default function Login({
                                 {processing && <Spinner />}
                                 Entrar
                             </Button>
-                            {microsoftLogin && (
-                                <MicrosoftLoginButton href="/auth/microsoft" />
-                            )}
                         </div>
                     </>
                 )}
@@ -117,6 +125,6 @@ export default function Login({
 }
 
 Login.layout = {
-    title: 'Administración PQRSF',
-    description: 'Inicia sesión para continuar',
+    title: 'Iniciar sesión',
+    description: 'Panel de administración de la plataforma PQRSF.',
 };
