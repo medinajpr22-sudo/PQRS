@@ -2,10 +2,15 @@
 
 namespace App\Http\Controllers\Central;
 
+use App\Enums\LoginMethod;
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Tenant\Admin\SedeController;
 use App\Http\Requests\Central\StoreTenantRequest;
 use App\Http\Requests\Central\UpdateTenantRequest;
 use App\Models\Tenant;
+use App\Services\CompanyUsers;
+use App\Services\MicrosoftLogin;
 use App\Services\TenantProvisioner;
 use App\Support\Locales;
 use App\Support\TenantDefaults;
@@ -67,7 +72,7 @@ class TenantController extends Controller
         return to_route('tenants.edit', $tenant);
     }
 
-    public function edit(Tenant $tenant): Response
+    public function edit(Tenant $tenant, CompanyUsers $companyUsers, MicrosoftLogin $microsoft): Response
     {
         $tenant->load('domains');
 
@@ -87,6 +92,15 @@ class TenantController extends Controller
             'layouts' => TenantDefaults::LAYOUTS,
             'fonts' => collect(TenantDefaults::FONTS)->map(fn ($f, $key) => ['value' => $key, 'label' => $f['label'], 'family' => $f['family'], 'bunny' => $f['bunny']])->values(),
             'fieldTypes' => TenantDefaults::FIELD_TYPES,
+            // Pestaña «Usuarios y sedes». null si la base de la empresa no responde.
+            'directory' => rescue(fn () => TenantUserController::inTenant($tenant, fn () => [
+                'users' => $companyUsers->list(),
+                'sedes' => $companyUsers->sedes(),
+                'sedeOptions' => SedeController::options(),
+            ]), null),
+            'roles' => UserRole::options(),
+            'loginMethods' => LoginMethod::options(),
+            'microsoftLogin' => $microsoft->enabled(),
         ]);
     }
 

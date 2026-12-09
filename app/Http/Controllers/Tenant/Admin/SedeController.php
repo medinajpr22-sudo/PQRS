@@ -2,12 +2,11 @@
 
 namespace App\Http\Controllers\Tenant\Admin;
 
-use App\Enums\PqrsStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Sede;
+use App\Services\CompanyUsers;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -19,36 +18,16 @@ use Inertia\Response;
  */
 class SedeController extends Controller
 {
-    public function index(): Response
+    public function index(CompanyUsers $users): Response
     {
-        $sedes = Sede::query()
-            ->withCount([
-                'users as agents_count' => fn ($q) => $q->where('is_active', true),
-                'pqrs as open_pqrs_count' => fn ($q) => $q->whereIn('status', PqrsStatus::openValues()),
-                'pqrs as total_pqrs_count',
-            ])
-            ->orderByDesc('is_active')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (Sede $s) => [
-                'id' => $s->id,
-                'name' => $s->name,
-                'is_active' => $s->is_active,
-                'agents_count' => (int) $s->getAttribute('agents_count'),
-                'open_pqrs_count' => (int) $s->getAttribute('open_pqrs_count'),
-                'total_pqrs_count' => (int) $s->getAttribute('total_pqrs_count'),
-            ]);
-
         return Inertia::render('tenant/admin/sedes/index', [
-            'sedes' => $sedes,
+            'sedes' => $users->sedes(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120', Rule::unique('sedes', 'name')],
-        ], [], ['name' => 'nombre']);
+        $data = $request->validate(CompanyUsers::sedeRules(), [], ['name' => 'nombre']);
 
         $sede = Sede::create(['name' => trim($data['name']), 'is_active' => true]);
 
@@ -59,10 +38,7 @@ class SedeController extends Controller
 
     public function update(Request $request, Sede $sede): RedirectResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120', Rule::unique('sedes', 'name')->ignore($sede->id)],
-            'is_active' => ['required', 'boolean'],
-        ], [], ['name' => 'nombre', 'is_active' => 'estado']);
+        $data = $request->validate(CompanyUsers::sedeRules($sede), [], ['name' => 'nombre', 'is_active' => 'estado']);
 
         $sede->update([
             'name' => trim($data['name']),

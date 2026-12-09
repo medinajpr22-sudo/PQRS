@@ -2,8 +2,6 @@ import { Form, Head } from '@inertiajs/react';
 import { Check, MapPin, Pencil, Search, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import UserController from '@/actions/App/Http/Controllers/Tenant/Admin/UserController';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
 import { FilterPills } from '@/components/pqrs/filter-pills';
 import { PageHeader } from '@/components/pqrs/page-header';
 import { Button } from '@/components/ui/button';
@@ -16,26 +14,35 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
+import { LoginMethodIcons, UserFields } from '@/components/users/user-fields';
 import { useInitials } from '@/hooks/use-initials';
 import { formatRelative } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import admin from '@/routes/tenant/admin';
-import type { StaffUser } from '@/types';
-
-type RoleOption = { value: string; label: string; description: string };
-
-type SedeOption = { value: number; label: string };
+import type {
+    LoginMethodOption,
+    RoleOption,
+    SedeOption,
+    StaffUser,
+} from '@/types';
 
 type Props = {
     users: StaffUser[];
     roles: RoleOption[];
     sedes: SedeOption[];
+    loginMethods?: LoginMethodOption[];
+    microsoftLogin?: boolean;
 };
 
-export default function UsersIndex({ users, roles, sedes }: Props) {
+export default function UsersIndex({
+    users,
+    roles,
+    sedes,
+    loginMethods = [],
+    microsoftLogin = false,
+}: Props) {
     const [creating, setCreating] = useState(false);
     const [editing, setEditing] = useState<StaffUser | null>(null);
     const [search, setSearch] = useState('');
@@ -126,6 +133,9 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                         Sedes
                                     </th>
                                     <th className="px-5 py-4 font-bold">
+                                        Ingreso
+                                    </th>
+                                    <th className="px-5 py-4 font-bold">
                                         PQRSF abiertas
                                     </th>
                                     <th className="px-5 py-4 font-bold">
@@ -141,7 +151,7 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                 {visible.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={7}
+                                            colSpan={8}
                                             className="px-5 py-12 text-center text-muted-foreground"
                                         >
                                             Ningún usuario coincide con los
@@ -208,6 +218,11 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                                 </span>
                                             )}
                                         </td>
+                                        <td className="px-5 py-4">
+                                            <LoginMethodIcons
+                                                method={u.login_method}
+                                            />
+                                        </td>
                                         <td className="px-5 py-4 tabular-nums">
                                             {u.open_assigned}
                                             {!u.is_active &&
@@ -252,11 +267,11 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
             </div>
 
             <Dialog open={creating} onOpenChange={setCreating}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                     <DialogTitle>Nuevo usuario</DialogTitle>
                     <DialogDescription>
-                        Comparte la contraseña inicial con el usuario por un
-                        medio seguro.
+                        Elige su rol, las sedes que atiende y cómo entra al
+                        panel.
                     </DialogDescription>
                     <Form
                         {...UserController.store.form()}
@@ -270,20 +285,10 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                 <UserFields
                                     roles={roles}
                                     sedes={sedes}
+                                    loginMethods={loginMethods}
+                                    microsoftLogin={microsoftLogin}
                                     errors={errors}
                                 />
-                                <div className="grid gap-2">
-                                    <Label htmlFor="new-password">
-                                        Contraseña inicial
-                                    </Label>
-                                    <PasswordInput
-                                        id="new-password"
-                                        name="password"
-                                        required
-                                        autoComplete="new-password"
-                                    />
-                                    <InputError message={errors.password} />
-                                </div>
                                 <DialogFooter className="gap-2">
                                     <Button
                                         type="button"
@@ -307,13 +312,13 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                 open={editing !== null}
                 onOpenChange={(open) => !open && setEditing(null)}
             >
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                     {editing && (
                         <>
                             <DialogTitle>Editar usuario</DialogTitle>
                             <DialogDescription>
-                                Al desactivarlo se cierran sus sesiones
-                                abiertas.
+                                Si lo desactivas o cambias su contraseña, se
+                                cierran sus sesiones abiertas.
                             </DialogDescription>
                             <Form
                                 key={editing.id}
@@ -327,55 +332,11 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                                         <UserFields
                                             roles={roles}
                                             sedes={sedes}
+                                            loginMethods={loginMethods}
+                                            microsoftLogin={microsoftLogin}
                                             errors={errors}
                                             user={editing}
                                         />
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="is_active">
-                                                Estado
-                                            </Label>
-                                            <NativeSelect
-                                                id="is_active"
-                                                name="is_active"
-                                                defaultValue={
-                                                    editing.is_active
-                                                        ? '1'
-                                                        : '0'
-                                                }
-                                                disabled={editing.is_me}
-                                            >
-                                                <option value="1">
-                                                    Activo
-                                                </option>
-                                                <option value="0">
-                                                    Inactivo
-                                                </option>
-                                            </NativeSelect>
-                                            {editing.is_me && (
-                                                <input
-                                                    type="hidden"
-                                                    name="is_active"
-                                                    value="1"
-                                                />
-                                            )}
-                                            <InputError
-                                                message={errors.is_active}
-                                            />
-                                        </div>
-                                        <div className="grid gap-2">
-                                            <Label htmlFor="edit-password">
-                                                Nueva contraseña (opcional)
-                                            </Label>
-                                            <PasswordInput
-                                                id="edit-password"
-                                                name="password"
-                                                autoComplete="new-password"
-                                                placeholder="Déjala vacía para no cambiarla"
-                                            />
-                                            <InputError
-                                                message={errors.password}
-                                            />
-                                        </div>
                                         <DialogFooter className="gap-2">
                                             <Button
                                                 type="button"
@@ -399,107 +360,6 @@ export default function UsersIndex({ users, roles, sedes }: Props) {
                     )}
                 </DialogContent>
             </Dialog>
-        </>
-    );
-}
-
-function UserFields({
-    roles,
-    sedes,
-    errors,
-    user,
-}: {
-    roles: RoleOption[];
-    sedes: SedeOption[];
-    errors: Partial<Record<string, string>>;
-    user?: StaffUser;
-}) {
-    const [role, setRole] = useState(user?.role ?? 'agente');
-    const userSedes = new Set(user?.sedes.map((s) => s.id) ?? []);
-    const sedeError = Object.entries(errors).find(([k]) =>
-        k.startsWith('sedes'),
-    )?.[1];
-
-    return (
-        <>
-            <div className="grid gap-2">
-                <Label htmlFor="name">Nombre completo</Label>
-                <Input
-                    id="name"
-                    name="name"
-                    required
-                    defaultValue={user?.name}
-                />
-                <InputError message={errors.name} />
-            </div>
-            <div className="grid gap-2">
-                <Label htmlFor="email">Correo electrónico</Label>
-                <Input
-                    id="email"
-                    name="email"
-                    type="email"
-                    required
-                    defaultValue={user?.email}
-                />
-                <InputError message={errors.email} />
-            </div>
-            <div className="grid gap-2">
-                <Label htmlFor="role">Rol</Label>
-                <NativeSelect
-                    id="role"
-                    name="role"
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as typeof role)}
-                    disabled={user?.is_me}
-                >
-                    {roles.map((r) => (
-                        <option key={r.value} value={r.value}>
-                            {r.label}
-                        </option>
-                    ))}
-                </NativeSelect>
-                {user?.is_me && (
-                    <input type="hidden" name="role" value={role} />
-                )}
-                <p className="text-xs text-muted-foreground">
-                    {roles.find((r) => r.value === role)?.description}
-                </p>
-                <InputError message={errors.role} />
-            </div>
-            {role === 'agente' && (
-                <fieldset className="grid gap-2">
-                    <legend className="mb-2 text-sm font-medium">
-                        Sedes que atiende
-                    </legend>
-                    {sedes.length === 0 ? (
-                        <p className="text-xs text-amber-600">
-                            Primero crea las sedes de la empresa en «Sedes».
-                        </p>
-                    ) : (
-                        <div className="grid gap-2 sm:grid-cols-2">
-                            {sedes.map((s) => (
-                                <label
-                                    key={s.value}
-                                    className="flex items-center gap-2 text-sm"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        name="sedes[]"
-                                        value={s.value}
-                                        defaultChecked={userSedes.has(s.value)}
-                                        className="size-4"
-                                    />
-                                    {s.label}
-                                </label>
-                            ))}
-                        </div>
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                        Solo verá y gestionará las PQRSF de estas sedes.
-                    </p>
-                    <InputError message={sedeError} />
-                </fieldset>
-            )}
         </>
     );
 }

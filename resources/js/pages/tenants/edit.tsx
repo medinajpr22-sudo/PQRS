@@ -7,11 +7,13 @@ import {
     Inbox,
     Palette,
     Settings2,
+    Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { StatCard } from '@/components/pqrs/stat-card';
-import { CompanyAdmins } from '@/components/tenants/company-admins';
 import { TenantStatusBadge } from '@/components/pqrs/status-badge';
+import { CompanyUsers } from '@/components/tenants/company-users';
+import type { CompanyDirectory } from '@/components/tenants/company-users';
 import { DangerZone } from '@/components/tenants/danger-zone';
 import { FormBuilder } from '@/components/tenants/form-builder';
 import { GeneralForm } from '@/components/tenants/general-form';
@@ -24,9 +26,10 @@ import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import tenants from '@/routes/tenants';
 import type {
-    CompanyAdmin,
     FormSchema,
+    LoginMethodOption,
     PqrsStats,
+    RoleOption,
     TenantSummary,
     TenantTheme,
 } from '@/types';
@@ -36,17 +39,21 @@ type Props = {
         theme: TenantTheme;
         form_schema: FormSchema;
         stats: PqrsStats;
-        admins: CompanyAdmin[];
     };
     plans: string[];
     fonts: FontOption[];
     locales?: { value: string; label: string }[];
+    directory?: CompanyDirectory | null;
+    roles?: RoleOption[];
+    loginMethods?: LoginMethodOption[];
+    microsoftLogin?: boolean;
 };
 
-type Tab = 'general' | 'design' | 'form';
+type Tab = 'general' | 'users' | 'design' | 'form';
 
 const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'general', label: 'General', icon: Settings2 },
+    { key: 'users', label: 'Usuarios y sedes', icon: Users },
     { key: 'design', label: 'Diseño del portal', icon: Palette },
     { key: 'form', label: 'Formulario PQRSF', icon: ClipboardList },
 ];
@@ -58,7 +65,7 @@ function initialTab(): Tab {
 
     const hash = window.location.hash.replace('#', '');
 
-    return (['general', 'design', 'form'] as Tab[]).includes(hash as Tab)
+    return (['general', 'users', 'design', 'form'] as Tab[]).includes(hash as Tab)
         ? (hash as Tab)
         : 'general';
 }
@@ -68,6 +75,10 @@ export default function EditTenant({
     plans,
     fonts,
     locales = [],
+    directory = null,
+    roles = [],
+    loginMethods = [],
+    microsoftLogin = false,
 }: Props) {
     const [tab, setTab] = useState<Tab>(initialTab);
 
@@ -187,12 +198,18 @@ export default function EditTenant({
                             plans={plans}
                             locales={locales}
                         />
-                        <CompanyAdmins
-                            tenantId={tenant.id}
-                            admins={tenant.admins}
-                        />
                         <DangerZone tenant={tenant} />
                     </div>
+                )}
+
+                {tab === 'users' && (
+                    <CompanyUsers
+                        tenantId={tenant.id}
+                        directory={directory}
+                        roles={roles}
+                        loginMethods={loginMethods}
+                        microsoftLogin={microsoftLogin}
+                    />
                 )}
 
                 {tab === 'design' && (

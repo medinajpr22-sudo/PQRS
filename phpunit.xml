@@ -30,6 +30,8 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PQRS_CAPTCHA" value="false"/>
+        <!-- Las pruebas no dependen del .env: cada una activa Microsoft si lo necesita. -->
+        <env name="MICROSOFT_LOGIN_ENABLED" value="false"/>
         <env name="PQRS_MAIL_CHECK_DNS" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

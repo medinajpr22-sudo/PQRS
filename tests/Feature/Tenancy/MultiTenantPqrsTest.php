@@ -2223,3 +2223,153 @@ test('companies can have their own login background', function () {
     $this->post($update, [...$base, 'login_image' => UploadedFile::fake()->create('fondo.svg', 2, 'image/svg+xml')])
         ->assertSessionHasErrors('login_image');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Usuarios y sedes de una empresa desde el panel central
+|--------------------------------------------------------------------------
+*/
+
+test('the super admin creates and edits company users and sedes', function () {
+    Notification::fake();
+    $superAdmin = User::factory()->create();
+    $tenant = makeCompany('omega');
+    $admin = $tenant->run(fn () => User::first());
+
+    $this->actingAs($superAdmin)->get(route('tenants.edit', $tenant))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('directory.users', 1)
+            ->has('directory.sedes', 0)
+            ->has('roles', 2)
+            ->has('loginMethods', 3));
+
+    // Sedes: crear (nombre único), renombrar y desactivar.
+    $this->post(route('tenants.sedes.store', $tenant), ['name' => ' Neiva '])->assertSessionHasNoErrors();
+    $this->post(route('tenants.sedes.store', $tenant), ['name' => 'Neiva'])->assertSessionHasErrors('name');
+    expect(tenancy()->initialized)->toBeFalse();
+    $this->post(route('tenants.sedes.store', $tenant), ['name' => 'Pitalito'])->assertSessionHasNoErrors();
+
+    [$neiva, $pitalito] = $tenant->run(fn () => [Sede::where('name', 'Neiva')->sole(), Sede::where('name', 'Pitalito')->sole()]);
+
+    $this->put(route('tenants.sedes.update', ['tenant' => $tenant, 'sede' => $pitalito->id]), ['name' => 'Pitalito Centro', 'is_active' => false])
+        ->assertSessionHasNoErrors();
+    expect($tenant->run(fn () => Sede::find($pitalito->id)->only(['name', 'is_active'])))
+        ->toBe(['name' => 'Pitalito Centro', 'is_active' => false]);
+
+    // Usuario: un agente con sede que entra solo con Microsoft (sin contraseña).
+    $this->post(route('tenants.users.store', $tenant), [
+        'name' => 'Carla Agente', 'email' => ' Carla@Omega.TEST ', 'role' => 'agente',
+        'sedes' => [$neiva->id], 'login_method' => 'microsoft',
+    ])->assertSessionHasNoErrors();
+
+    // Con contraseña y ambos métodos, la contraseña es obligatoria.
+    $this->post(route('tenants.users.store', $tenant), [
+        'name' => 'Sin Clave', 'email' => 'sinclave@omega.test', 'role' => 'agente', 'login_method' => 'both',
+    ])->assertSessionHasErrors('password');
+
+    // Correo repetido (se compara en minúsculas).
+    $this->post(route('tenants.users.store', $tenant), [
+        'name' => 'Otra', 'email' => 'CARLA@omega.test', 'role' => 'admin', 'password' => 'Clave-Segura-2026',
+    ])->assertSessionHasErrors('email');
+    expect(tenancy()->initialized)->toBeFalse();
+
+    $carla = $tenant->run(fn () => User::where('email', 'carla@omega.test')->with('sedes')->sole());
+    expect($carla->loginMethod())->toBe(\App\Enums\LoginMethod::Microsoft)
+        ->and($carla->sedes->pluck('id')->all())->toBe([$neiva->id])
+        ->and($carla->is_active)->toBeTrue();
+
+    // No entra con contraseña (aunque adivinara la aleatoria, no se permite).
+    $this->app['auth']->forgetGuards();
+    $this->post(portal($tenant, 'admin/login'), ['email' => 'carla@omega.test', 'password' => 'password'])
+        ->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    // De vuelta al panel central como super administrador (la petición al
+    // dominio de la empresa dejó la empresa activa y otra sesión).
+    $asSuperAdmin = function () use ($superAdmin) {
+        if (tenancy()->initialized) {
+            tenancy()->end();
+        }
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()]);
+    };
+
+    // Para habilitarle la contraseña hay que darle una.
+    $carlaUrl = route('tenants.users.update', ['tenant' => $tenant, 'user' => $carla->id]);
+    $base = ['name' => 'Carla Agente', 'email' => 'carla@omega.test', 'role' => 'agente', 'sedes' => [$neiva->id], 'is_active' => true];
+
+    $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password'])->assertSessionHasErrors('password');
+    $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password', 'password' => 'Clave-Carla-2026'])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+    expect($tenant->run(fn () => User::find($carla->id)->loginMethod()))->toBe(\App\Enums\LoginMethod::Password);
+
+    $this->app['auth']->forgetGuards();
+    $this->post(portal($tenant, 'admin/login'), ['email' => 'carla@omega.test', 'password' => 'Clave-Carla-2026'])
+        ->assertRedirect(route('tenant.admin.dashboard'));
+
+    // El super administrador no puede dejar la empresa sin administrador activo.
+    $asSuperAdmin()->put(route('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id]), [
+        'name' => 'Admin', 'email' => 'admin@omega.test', 'role' => 'admin', 'is_active' => false,
+    ])->assertSessionHasErrors('role');
+    expect(tenancy()->initialized)->toBeFalse()
+        ->and($tenant->run(fn () => User::find($admin->id)->is_active))->toBeTrue();
+
+    // Al desactivar a la agente, sus PQRSF abiertas quedan libres (el
+    // historial registra el cambio sin usuario: lo hizo el super administrador).
+    $this->post(portal($tenant, 'radicar'), validSubmission());
+    $tenant->run(function () use ($neiva, $carla) {
+        Pqrs::sole()->forceFill(['sede_id' => $neiva->id, 'assigned_to' => $carla->id])->save();
+    });
+
+    $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password', 'is_active' => false])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $tenant->run(function () use ($carla) {
+        expect(Pqrs::sole()->assigned_to)->toBeNull()
+            ->and(User::find($carla->id)->is_active)->toBeFalse()
+            ->and(\App\Models\PqrsActivity::where('type', \App\Models\PqrsActivity::TYPE_ASSIGNED)->latest('id')->first()->user_id)->toBeNull();
+    });
+});
+
+test('password only users cannot sign in with microsoft', function () {
+    $tenant = makeCompany('entrapass');
+    $callback = route('microsoft.callback');
+    $tenant->run(fn () => makeStaff('clave')->forceFill(['login_method' => \App\Enums\LoginMethod::Password])->save());
+
+    fakeMicrosoft('clave@staff.test');
+    [$state, $data] = microsoftState($this->get(portal($tenant, 'admin/login/microsoft')));
+    $complete = (string) $this->get($callback.'?code=abc&state='.urlencode($state))->headers->get('Location');
+
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get($complete)
+        ->assertRedirect(portal($tenant, 'admin/login'))
+        ->assertSessionHasErrors(['email' => \App\Http\Controllers\Tenant\Admin\AuthController::MICROSOFT_NOT_ALLOWED]);
+    $this->assertGuest();
+
+    // Con contraseña sí entra.
+    $this->post(portal($tenant, 'admin/login'), ['email' => 'clave@staff.test', 'password' => 'password'])
+        ->assertRedirect(route('tenant.admin.dashboard'));
+});
+
+test('company admins choose how their users sign in', function () {
+    $tenant = makeCompany('psiq');
+    $admin = $tenant->run(fn () => User::first());
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/usuarios'))
+        ->assertInertia(fn (Assert $page) => $page->has('loginMethods', 3)->where('users.0.login_method', 'both'));
+
+    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+        'name' => 'Solo MS', 'email' => 'solo@psiq.test', 'role' => 'admin', 'login_method' => 'microsoft',
+    ])->assertSessionHasNoErrors();
+
+    // No puede cambiar su propia forma de ingreso.
+    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$admin->id}"), [
+        'name' => 'Admin', 'email' => 'admin@psiq.test', 'role' => 'admin', 'is_active' => true, 'login_method' => 'microsoft',
+    ])->assertSessionHasErrors('login_method');
+
+    expect($tenant->run(fn () => User::where('email', 'solo@psiq.test')->sole()->loginMethod()))
+        ->toBe(\App\Enums\LoginMethod::Microsoft);
+});

@@ -7,8 +7,10 @@ use App\Http\Controllers\Central\SuperAdminController;
 use App\Http\Controllers\Central\TenantAdminController;
 use App\Http\Controllers\Central\TenantController;
 use App\Http\Controllers\Central\TenantFormController;
+use App\Http\Controllers\Central\TenantSedeController;
 use App\Http\Controllers\Central\TenantStatusController;
 use App\Http\Controllers\Central\TenantThemeController;
+use App\Http\Controllers\Central\TenantUserController;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 
@@ -55,6 +57,16 @@ Route::middleware('central')->group(function () {
             Route::put('empresas/{tenant}/administradores/{admin}', [TenantAdminController::class, 'update'])
                 ->whereNumber('admin')
                 ->name('tenants.admins.update');
+
+            // Usuarios (administradores y agentes) y sedes de la empresa.
+            Route::post('empresas/{tenant}/usuarios', [TenantUserController::class, 'store'])->name('tenants.users.store');
+            Route::put('empresas/{tenant}/usuarios/{user}', [TenantUserController::class, 'update'])
+                ->whereNumber('user')
+                ->name('tenants.users.update');
+            Route::post('empresas/{tenant}/sedes', [TenantSedeController::class, 'store'])->name('tenants.sedes.store');
+            Route::put('empresas/{tenant}/sedes/{sede}', [TenantSedeController::class, 'update'])
+                ->whereNumber('sede')
+                ->name('tenants.sedes.update');
 
             // PQRSF de todas las empresas: ver, descargar en Excel y eliminar.
             Route::get('pqrs', [PqrsController::class, 'index'])->name('pqrs.index');

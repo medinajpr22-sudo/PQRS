@@ -413,7 +413,7 @@ class PqrsService
      *
      * @return int Cuántas solicitudes quedaron sin responsable
      */
-    public function releaseInactiveAssignments(User $user, User $by): int
+    public function releaseInactiveAssignments(User $user, ?User $by): int
     {
         if ($user->is_active) {
             return 0;
@@ -434,7 +434,7 @@ class PqrsService
      *
      * @return int Cuántas solicitudes quedaron sin responsable
      */
-    public function releaseInaccessibleAssignments(User $user, User $by): int
+    public function releaseInaccessibleAssignments(User $user, ?User $by): int
     {
         $user->unsetRelation('sedes');
         $ids = $user->accessibleSedeIds();
@@ -463,7 +463,7 @@ class PqrsService
     /**
      * Deja la PQRSF sin responsable y lo registra en el historial interno.
      */
-    protected function unassign(Pqrs $pqrs, User $by, string $body): void
+    protected function unassign(Pqrs $pqrs, ?User $by, string $body): void
     {
         $previous = $pqrs->assigned_to;
 
@@ -471,7 +471,7 @@ class PqrsService
         $pqrs->setRelation('assignee', null);
 
         $pqrs->activities()->create([
-            'user_id' => $by->id,
+            'user_id' => $by?->id, // null: lo hizo el super administrador
             'type' => PqrsActivity::TYPE_ASSIGNED,
             'body' => $body,
             'is_public' => false,

@@ -192,6 +192,30 @@ export type StaffUser = {
     last_login_at: string | null;
     created_at: string;
     is_me: boolean;
+    /** Cómo entra: con contraseña, con Microsoft o con ambos. */
+    login_method?: LoginMethod;
+};
+
+export type LoginMethod = 'both' | 'password' | 'microsoft';
+
+export type LoginMethodOption = {
+    value: LoginMethod;
+    label: string;
+    description: string;
+};
+
+export type RoleOption = { value: string; label: string; description: string };
+
+export type SedeOption = { value: number; label: string };
+
+/** Sede con sus contadores (listado de sedes). */
+export type SedeRow = {
+    id: number;
+    name: string;
+    is_active: boolean;
+    agents_count: number;
+    open_pqrs_count: number;
+    total_pqrs_count: number;
 };
 
 /** Persona con acceso al panel central (todas las empresas). */

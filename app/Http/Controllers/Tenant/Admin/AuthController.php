@@ -19,6 +19,9 @@ use Inertia\Response;
  */
 class AuthController extends Controller
 {
+    /** El usuario existe, pero su forma de ingreso no incluye Microsoft. */
+    public const MICROSOFT_NOT_ALLOWED = 'Tu usuario no tiene habilitado el ingreso con Microsoft. Entra con tu correo y contraseña o pide a un administrador que lo habilite.';
+
     public function create(Request $request, MicrosoftLogin $microsoft): Response
     {
         return Inertia::render('tenant/admin/login', [
@@ -71,6 +74,10 @@ class AuthController extends Controller
             return to_route('tenant.admin.login')->withErrors(['email' => MicrosoftLoginController::NO_ACCOUNT]);
         }
 
+        if (! $user->loginMethod()->allowsMicrosoft()) {
+            return to_route('tenant.admin.login')->withErrors(['email' => self::MICROSOFT_NOT_ALLOWED]);
+        }
+
         Auth::login($user);
         $request->session()->regenerate();
         $user->forceFill(['last_login_at' => now()])->saveQuietly();
@@ -90,8 +97,13 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ], [], ['email' => 'correo electrónico', 'password' => 'contraseña']);
 
-        // Los usuarios desactivados por el administrador no pueden entrar.
-        if (! Auth::attemptWhen($credentials, fn (User $user) => $user->is_active, $request->boolean('remember'))) {
+        // No entran los usuarios desactivados ni los que solo pueden entrar
+        // con Microsoft (su contraseña es aleatoria, pero se revisa igual).
+        if (! Auth::attemptWhen(
+            $credentials,
+            fn (User $user) => $user->is_active && $user->loginMethod()->allowsPassword(),
+            $request->boolean('remember'),
+        )) {
             throw ValidationException::withMessages([
                 'email' => __('auth.failed'),
             ]);

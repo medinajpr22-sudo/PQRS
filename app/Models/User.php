@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\LoginMethod;
 use App\Enums\UserRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -25,6 +26,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $password
  * @property UserRole|null $role Solo en usuarios de empresa (BD del tenant)
  * @property bool $is_active Solo en usuarios de empresa (BD del tenant)
+ * @property LoginMethod|null $login_method Solo en usuarios de empresa (BD del tenant)
  * @property Carbon|null $last_login_at Solo en usuarios de empresa (BD del tenant)
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
@@ -54,6 +56,7 @@ class User extends Authenticatable implements PasskeyUser
             'two_factor_confirmed_at' => 'datetime',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'login_method' => LoginMethod::class,
             'last_login_at' => 'datetime',
         ];
     }
@@ -116,5 +119,22 @@ class User extends Authenticatable implements PasskeyUser
     public function assignedPqrs(): HasMany
     {
         return $this->hasMany(Pqrs::class, 'assigned_to');
+    }
+
+    /**
+     * Forma de ingreso (usuarios de empresa). Por defecto, contraseña y Microsoft.
+     *
+     * Se lee del valor guardado para no fallar en los usuarios del panel
+     * central ni en una empresa que aún no corrió la migración.
+     */
+    public function loginMethod(): LoginMethod
+    {
+        $raw = $this->getAttributes()['login_method'] ?? null;
+
+        if ($raw instanceof LoginMethod) {
+            return $raw;
+        }
+
+        return LoginMethod::tryFrom((string) $raw) ?? LoginMethod::Both;
     }
 }
