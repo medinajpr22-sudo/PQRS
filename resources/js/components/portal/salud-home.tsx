@@ -1,10 +1,12 @@
 import { Link, router } from '@inertiajs/react';
 import {
     FileWarning,
+    Gavel,
     Hand,
     Heart,
     Lightbulb,
     Megaphone,
+    Scale,
     ShieldAlert,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -17,11 +19,13 @@ import type { PqrsTypeConfig, RiskLevelOption } from '@/types';
 
 const ICONS: Record<string, LucideIcon> = {
     peticion: Hand,
+    derecho_peticion: Scale,
     queja: FileWarning,
     reclamo: Megaphone,
     sugerencia: Lightbulb,
     felicitacion: Heart,
     denuncia: ShieldAlert,
+    tutela: Gavel,
 };
 
 /**

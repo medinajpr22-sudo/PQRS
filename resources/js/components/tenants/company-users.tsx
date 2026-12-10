@@ -13,6 +13,7 @@ import { useMemo, useState } from 'react';
 import TenantSedeController from '@/actions/App/Http/Controllers/Central/TenantSedeController';
 import TenantUserController from '@/actions/App/Http/Controllers/Central/TenantUserController';
 import InputError from '@/components/input-error';
+import { SedeCodeField } from '@/components/sede-code-field';
 import { LoginMethodIcons, UserFields } from '@/components/users/user-fields';
 import { Button } from '@/components/ui/button';
 import {
@@ -437,6 +438,14 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                 placeholder="Nombre de la nueva sede"
                                 aria-label="Nombre de la nueva sede"
                             />
+                            <Input
+                                name="code"
+                                maxLength={10}
+                                placeholder="Código"
+                                aria-label="Código de la sede (opcional)"
+                                className="w-24 uppercase"
+                                autoComplete="off"
+                            />
                             <Button
                                 type="submit"
                                 variant="outline"
@@ -447,6 +456,7 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                             </Button>
                         </div>
                         <InputError message={errors.name} className="mt-2" />
+                        <InputError message={errors.code} className="mt-2" />
                     </>
                 )}
             </Form>
@@ -470,6 +480,11 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                 )}
                             >
                                 {s.name}
+                                {s.code && (
+                                    <span className="ml-1.5 font-mono text-xs font-normal text-muted-foreground">
+                                        {s.code}
+                                    </span>
+                                )}
                                 {!s.is_active && (
                                     <span className="font-normal">
                                         {' '}
@@ -533,6 +548,11 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                             />
                                             <InputError message={errors.name} />
                                         </div>
+                                        <SedeCodeField
+                                            id="sede-code"
+                                            defaultValue={editing.code}
+                                            error={errors.code}
+                                        />
                                         <div className="grid gap-2">
                                             <Label htmlFor="sede-active">
                                                 Estado

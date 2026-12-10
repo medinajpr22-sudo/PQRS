@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Services\Captcha;
 use App\Services\PqrsFormRules;
 use App\Services\PqrsService;
+use App\Support\Sla;
 use App\Support\UploadLimits;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -125,7 +126,7 @@ class PqrsSubmissionController extends Controller
             'emailed' => $service->acknowledged,
             'created_at' => $pqrs->created_at,
             'due_at' => $pqrs->due_at,
-            'sla_days' => $type['sla_days'] ?? null,
+            'sla' => Sla::for($schema, $pqrs->type, $pqrs->risk_level),
         ]);
 
         return to_route('tenant.pqrs.receipt');

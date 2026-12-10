@@ -19,7 +19,8 @@ use Illuminate\Support\Carbon;
  * @property int|null $sede_id
  * @property RiskLevel|null $risk_level Solo en reclamos de empresas de salud
  * @property PqrsStatus $status
- * @property string $channel
+ * @property string $channel Ver App\Enums\PqrsChannel
+ * @property Carbon|null $received_at Cuándo se recibió; el plazo se cuenta desde aquí
  * @property string $requester_name
  * @property string|null $requester_document_type
  * @property string|null $requester_document
@@ -42,7 +43,13 @@ use Illuminate\Support\Carbon;
  * @property string $description
  * @property array<int, array{key: string, label: string, value: mixed}>|null $extra_fields
  * @property int|null $assigned_to
+ * @property int|null $registered_by Quién la registró desde el panel (nulo si llegó por el portal)
+ * @property string|null $complaint_area Área a la que va dirigida una queja
+ * @property string|null $reason_group Grupo del motivo de un reclamo
+ * @property string|null $reason Motivo principal de la queja o el reclamo
+ * @property string|null $quality_attribute Atributo de la calidad (quejas y reclamos)
  * @property Carbon|null $due_at
+ * @property Carbon|null $warn_at Desde cuándo está «por vencer» (ver Sla::warnAt)
  * @property Carbon|null $responded_at
  * @property Carbon|null $closed_at
  * @property string|null $ip_address
@@ -51,6 +58,20 @@ use Illuminate\Support\Carbon;
  */
 class Pqrs extends Model
 {
+    /** Semáforo: abierta y con tiempo de sobra. */
+    public const DUE_ON_TIME = 'on_time';
+
+    /** Semáforo: abierta y le queda poco (ver Sla::warnAt). */
+    public const DUE_SOON = 'due_soon';
+
+    /** Semáforo: abierta y ya pasó el plazo. */
+    public const DUE_OVERDUE = 'overdue';
+
+    /** Ya se atendió (terminada o respondida). */
+    public const DUE_DONE = 'done';
+
+    public const DUE_STATES = [self::DUE_ON_TIME, self::DUE_SOON, self::DUE_OVERDUE];
+
     protected $table = 'pqrs';
 
     protected $guarded = ['id'];
@@ -64,7 +85,9 @@ class Pqrs extends Model
             'requester_is_affected' => 'boolean',
             'is_anonymous' => 'boolean',
             'attended_on' => 'date',
+            'received_at' => 'datetime',
             'due_at' => 'datetime',
+            'warn_at' => 'datetime',
             'responded_at' => 'datetime',
             'closed_at' => 'datetime',
         ];
@@ -105,6 +128,14 @@ class Pqrs extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function registeredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'registered_by');
     }
 
     /**
@@ -151,6 +182,68 @@ class Pqrs extends Model
     public function isOverdue(): bool
     {
         return $this->status->isOpen() && $this->due_at !== null && $this->due_at->isPast();
+    }
+
+    /**
+     * Estado del semáforo: en plazo, por vencer, vencida o atendida.
+     */
+    public function dueState(): string
+    {
+        if (! $this->status->isOpen()) {
+            return self::DUE_DONE;
+        }
+
+        if ($this->isOverdue()) {
+            return self::DUE_OVERDUE;
+        }
+
+        return $this->warn_at !== null && $this->warn_at->isPast() ? self::DUE_SOON : self::DUE_ON_TIME;
+    }
+
+    /**
+     * Horas desde que se recibió hasta que se respondió (o hasta ahora, si
+     * sigue abierta).
+     */
+    public function hoursOpen(): int
+    {
+        $from = $this->received_at ?? $this->created_at;
+        $until = $this->status->isOpen() ? now() : ($this->responded_at ?? $this->closed_at ?? now());
+
+        return (int) max(0, floor($from->diffInMinutes($until) / 60));
+    }
+
+    /**
+     * ¿Se respondió dentro del plazo? Nulo mientras siga abierta o si no
+     * tiene plazo («Cumplimiento en la oportunidad de respuesta» del FO-127).
+     */
+    public function answeredOnTime(): ?bool
+    {
+        if ($this->status->isOpen() || $this->due_at === null) {
+            return null;
+        }
+
+        $answered = $this->responded_at ?? $this->closed_at;
+
+        return $answered === null ? null : $answered->lessThanOrEqualTo($this->due_at);
+    }
+
+    /**
+     * Filtra por estado del semáforo (solo abiertas).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeWhereDueState(Builder $query, string $state): void
+    {
+        match ($state) {
+            self::DUE_OVERDUE => $query->overdue(),
+            self::DUE_SOON => $query->open()
+                ->where('due_at', '>=', now())
+                ->where('warn_at', '<=', now()),
+            self::DUE_ON_TIME => $query->open()
+                ->where(fn ($q) => $q->whereNull('due_at')->orWhere('due_at', '>=', now()))
+                ->where(fn ($q) => $q->whereNull('warn_at')->orWhere('warn_at', '>', now())),
+            default => null,
+        };
     }
 
     /**

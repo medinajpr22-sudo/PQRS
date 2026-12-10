@@ -3,7 +3,7 @@ import { CheckCircle2, Copy, Printer, Search } from 'lucide-react';
 import { PortalCard } from '@/components/portal/portal-card';
 import { Button } from '@/components/ui/button';
 import { useClipboard } from '@/hooks/use-clipboard';
-import { useT } from '@/i18n';
+import { slaText, useT } from '@/i18n';
 import { formatDateTime, formatLongDate } from '@/lib/format';
 
 type Props = {
@@ -22,7 +22,7 @@ type Props = {
         emailed: boolean;
         created_at: string;
         due_at: string;
-        sla_days: number | null;
+        sla: { value: number; unit: string } | null;
     };
 };
 
@@ -112,7 +112,7 @@ export default function Receipt({ receipt }: Props) {
                     />
                     <Item
                         label={t('common.due_date')}
-                        value={`${formatLongDate(receipt.due_at)}${receipt.sla_days ? ` (${t('common.business_days', { days: receipt.sla_days })})` : ''}`}
+                        value={`${formatLongDate(receipt.due_at)}${receipt.sla ? ` (${slaText(t, receipt.sla.value, receipt.sla.unit)})` : ''}`}
                         className="sm:col-span-2"
                     />
                 </dl>

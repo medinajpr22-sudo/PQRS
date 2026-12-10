@@ -5,15 +5,21 @@ declare(strict_types=1);
 use App\Http\Controllers\Tenant\Admin\AttachmentController;
 use App\Http\Controllers\Tenant\Admin\AuthController;
 use App\Http\Controllers\Tenant\Admin\BrandingController;
+use App\Http\Controllers\Tenant\Admin\CatalogController;
 use App\Http\Controllers\Tenant\Admin\DashboardController;
 use App\Http\Controllers\Tenant\Admin\HelpDeskController;
 use App\Http\Controllers\Tenant\Admin\PqrsActivityController;
 use App\Http\Controllers\Tenant\Admin\PqrsController;
+use App\Http\Controllers\Tenant\Admin\PqrsRegistrationController;
+use App\Http\Controllers\Tenant\Admin\ReportController;
 use App\Http\Controllers\Tenant\Admin\SedeController;
+use App\Http\Controllers\Tenant\Admin\SurveyDashboardController;
+use App\Http\Controllers\Tenant\Admin\SurveySettingsController;
 use App\Http\Controllers\Tenant\Admin\UserController;
 use App\Http\Controllers\Tenant\PortalController;
 use App\Http\Controllers\Tenant\PqrsSubmissionController;
 use App\Http\Controllers\Tenant\PqrsTrackingController;
+use App\Http\Controllers\Tenant\SurveyController;
 use App\Http\Middleware\SetTenantLocale;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
@@ -67,6 +73,14 @@ Route::middleware([
         ->missing(fn () => to_route('tenant.tracking.create'))
         ->name('tracking.attachment');
 
+    // Encuesta de satisfacción (sin iniciar sesión). Cada sede tiene su
+    // enlace o QR: /encuesta?sede=neiva.
+    Route::get('encuesta', [SurveyController::class, 'show'])->name('survey.show');
+    Route::post('encuesta', [SurveyController::class, 'store'])
+        ->middleware('throttle:survey-submit')
+        ->name('survey.store');
+    Route::get('encuesta/gracias', [SurveyController::class, 'thanks'])->name('survey.thanks');
+
     // Panel de la empresa (administrador de empresa y agentes)
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::middleware('guest')->group(function () {
@@ -93,6 +107,16 @@ Route::middleware([
             Route::get('pqrs/exportar', [PqrsController::class, 'export'])
                 ->middleware('can:export-pqrs')
                 ->name('pqrs.export');
+            // Informe mensual FO-127 (solo el administrador de empresa).
+            Route::middleware('can:export-pqrs')->group(function () {
+                Route::get('informes', [ReportController::class, 'index'])->name('reports.index');
+                Route::get('informes/fo-127', [ReportController::class, 'download'])->name('reports.fo127');
+            });
+            // Registro de las PQRSF que llegan por buzón, correo o radicado
+            // escrito (antes de «pqrs/{pqrs}» para que «registrar» no se lea
+            // como un radicado). Agentes: solo en sus sedes.
+            Route::get('pqrs/registrar', [PqrsRegistrationController::class, 'create'])->name('pqrs.create');
+            Route::post('pqrs', [PqrsRegistrationController::class, 'store'])->name('pqrs.store');
             // Un agente solo entra a las PQRSF de sus sedes (PqrsPolicy).
             Route::middleware('can:view,pqrs')->group(function () {
                 Route::get('pqrs/{pqrs}', [PqrsController::class, 'show'])->name('pqrs.show');
@@ -124,6 +148,22 @@ Route::middleware([
                 Route::get('sedes', [SedeController::class, 'index'])->name('sedes.index');
                 Route::post('sedes', [SedeController::class, 'store'])->name('sedes.store');
                 Route::put('sedes/{sede}', [SedeController::class, 'update'])->name('sedes.update');
+            });
+
+            // Encuesta de satisfacción: tablero, preguntas y QR por sede
+            // (solo el administrador de empresa).
+            Route::middleware('can:manage-surveys')->group(function () {
+                Route::get('encuestas', [SurveyDashboardController::class, 'index'])->name('surveys.index');
+                Route::get('encuestas/exportar', [SurveyDashboardController::class, 'export'])->name('surveys.export');
+                Route::get('encuestas/preguntas', [SurveySettingsController::class, 'edit'])->name('surveys.edit');
+                Route::put('encuestas/preguntas', [SurveySettingsController::class, 'update'])->name('surveys.update');
+            });
+
+            // Catálogos (programas, áreas, motivos, EPS…) y plazos de respuesta
+            // (solo el administrador de empresa).
+            Route::middleware('can:manage-sedes')->group(function () {
+                Route::get('catalogos', [CatalogController::class, 'edit'])->name('catalogs.edit');
+                Route::put('catalogos', [CatalogController::class, 'update'])->name('catalogs.update');
             });
         });
     });

@@ -51,8 +51,31 @@ export type PqrsTypeConfig = {
     label: string;
     description: string;
     enabled: boolean;
+    /** Cantidad del plazo (en la unidad de sla_unit). */
     sla_days: number;
+    sla_unit: SlaUnit;
 };
+
+export type SlaUnit = 'business_days' | 'calendar_days' | 'hours';
+
+export type Sla = { value: number; unit: SlaUnit };
+
+export type SlaUnitOption = { value: SlaUnit; label: string };
+
+export type ClaimReasonGroup = { group: string; items: string[] };
+
+/** Listas para la gestión de PQRSF (editables por empresa). */
+export type Catalogs = {
+    complaint_areas: string[];
+    complaint_reasons: string[];
+    claim_reasons: ClaimReasonGroup[];
+    quality_attributes: string[];
+    eps: string[];
+};
+
+export type CatalogTemplate = Catalogs & { services: string[] };
+
+export type RadicadoFormat = 'company' | 'sede';
 
 export type FormSchema = {
     types: PqrsTypeConfig[];
@@ -69,6 +92,10 @@ export type FormSchema = {
     services: string[];
     privacy_policy_url: string;
     privacy_text: string;
+    /** Plazo de cada nivel de riesgo (vital, priorizado, simple). */
+    risk_sla: Record<string, Sla>;
+    radicado_format: RadicadoFormat;
+    catalogs: Catalogs;
 };
 
 export type SharedTenant = {
@@ -131,13 +158,24 @@ export type PqrsListItem = {
     requester_name: string;
     requester_email: string | null;
     created_at: string;
+    /** Cuándo se recibió (el plazo se cuenta desde aquí). */
+    received_at?: string;
+    channel?: string;
     due_at: string | null;
     is_overdue: boolean;
+    /** Semáforo calculado en el servidor. */
+    due_state?: DueState;
+    /** Horas desde que se recibió hasta la respuesta (o hasta ahora). */
+    hours_open?: number;
+    /** ¿Se respondió dentro del plazo? Nulo si sigue abierta. */
+    answered_on_time?: boolean | null;
     assignee: { id: number; name: string } | null;
     sede: { id: number; name: string } | null;
     risk_level: RiskLevel | null;
     risk_label: string | null;
 };
+
+export type DueState = 'on_time' | 'due_soon' | 'overdue' | 'done';
 
 /** Filtros de la lista de PQRSF (los mismos para descargar en Excel). */
 export type PqrsFilterValues = {
@@ -151,6 +189,12 @@ export type PqrsFilterValues = {
     to: string;
     /** Solo abiertas (radicadas o en trámite). */
     open?: boolean;
+    /** Canal de presentación (web, buzon, correo, radicado_escrito). */
+    channel?: string;
+    /** Nivel de riesgo de los reclamos. */
+    risk?: string;
+    /** Semáforo: on_time, due_soon u overdue. */
+    due?: string;
 };
 
 /** PQRSF eliminada por un super administrador (registro). */
@@ -212,6 +256,8 @@ export type SedeOption = { value: number; label: string };
 export type SedeRow = {
     id: number;
     name: string;
+    /** Código para el radicado por sede (p. ej. «33»). */
+    code: string | null;
     is_active: boolean;
     agents_count: number;
     open_pqrs_count: number;
@@ -249,6 +295,8 @@ export type PqrsActivityItem = {
     is_public?: boolean;
     user?: { id: number; name: string } | null;
     created_at: string;
+    /** Fecha real de una respuesta dada por fuera de la plataforma. */
+    responded_at?: string | null;
     attachments: AttachmentItem[];
 };
 
@@ -261,4 +309,94 @@ export type Paginated<T> = {
     from: number | null;
     to: number | null;
     links: { url: string | null; label: string; active: boolean }[];
+};
+
+/* Encuesta de satisfacción */
+
+export type SurveyQuestionType = 'rating' | 'nps' | 'yes_no' | 'choice' | 'text';
+
+export type SurveyQuestion = {
+    key: string;
+    type: SurveyQuestionType;
+    label: string;
+    help: string;
+    required: boolean;
+    options: string[];
+    /** Muestra «No aplica» (escalas). */
+    allow_na: boolean;
+};
+
+/** Pregunta tal como la edita el administrador. */
+export type SurveyQuestionSetting = SurveyQuestion & {
+    enabled: boolean;
+    /** Pregunta base (alimenta los indicadores): no se borra ni cambia de tipo. */
+    builtin: boolean;
+};
+
+export type SurveySettingsData = {
+    enabled: boolean;
+    title: string;
+    intro: string;
+    thanks: string;
+    questions: SurveyQuestionSetting[];
+};
+
+export type SurveyLink = { label: string; url: string };
+
+export type SurveyEditorProps = {
+    survey: SurveySettingsData;
+    defaults: SurveySettingsData;
+    types: SurveyQuestionType[];
+    maxCustom: number;
+    links: SurveyLink[];
+};
+
+export type PublicSurvey = {
+    title: string;
+    intro: string;
+    questions: SurveyQuestion[];
+    sedes: { value: number; label: string }[];
+    eps: string[];
+    programs: string[];
+};
+
+export type SurveyKpis = {
+    total: number;
+    satisfaction: number | null;
+    nps: number | null;
+    promoters: number | null;
+    detractors: number | null;
+    rights: number | null;
+    experience: number | null;
+    humanization: number | null;
+    humanization_program: number | null;
+    pharmacy: number | null;
+};
+
+export type SurveySedeRanking = SurveyKpis & {
+    sede_id: number | null;
+    name: string;
+};
+
+export type SurveyObservation = {
+    id: number;
+    created_at: string;
+    sede: string | null;
+    eps: string | null;
+    program: string | null;
+    experience: number | null;
+    text: string;
+};
+
+export type SurveyCustomResult = {
+    key: string;
+    label: string;
+    type: SurveyQuestionType;
+    count: number;
+    average?: number | null;
+    satisfaction?: number | null;
+    nps?: number | null;
+    yes?: number | null;
+    options?: { label: string; value: number }[];
+    recent?: string[];
 };

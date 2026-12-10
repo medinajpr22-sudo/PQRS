@@ -21,10 +21,12 @@ class TenantSedeController extends Controller
 {
     public function store(Request $request, Tenant $tenant): RedirectResponse
     {
-        $sede = TenantUserController::inTenant($tenant, function () use ($request) {
-            $data = $request->validate(CompanyUsers::sedeRules(), [], ['name' => 'nombre']);
+        CompanyUsers::normalizeSede($request);
 
-            return Sede::create(['name' => trim($data['name']), 'is_active' => true]);
+        $sede = TenantUserController::inTenant($tenant, function () use ($request) {
+            $data = $request->validate(CompanyUsers::sedeRules(), CompanyUsers::sedeMessages(), CompanyUsers::sedeAttributes());
+
+            return Sede::create([...CompanyUsers::sedeAttributesFrom($data), 'is_active' => true]);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Sede {$sede->name} creada. Asígnala a los agentes que la atienden."]);
@@ -34,15 +36,14 @@ class TenantSedeController extends Controller
 
     public function update(Request $request, Tenant $tenant, int $sede): RedirectResponse
     {
+        CompanyUsers::normalizeSede($request);
+
         $model = TenantUserController::inTenant($tenant, function () use ($request, $sede) {
             $model = Sede::findOrFail($sede);
 
-            $data = $request->validate(CompanyUsers::sedeRules($model), [], ['name' => 'nombre', 'is_active' => 'estado']);
+            $data = $request->validate(CompanyUsers::sedeRules($model), CompanyUsers::sedeMessages(), CompanyUsers::sedeAttributes());
 
-            $model->update([
-                'name' => trim($data['name']),
-                'is_active' => (bool) $data['is_active'],
-            ]);
+            $model->update(CompanyUsers::sedeAttributesFrom($data));
 
             return $model;
         });

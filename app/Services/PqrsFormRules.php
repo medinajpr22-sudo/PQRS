@@ -62,6 +62,11 @@ class PqrsFormRules
             return self::DOCUMENT_TYPES[$type] ?? self::PATIENT_DOCUMENT_TYPES[$type];
         }
 
+        // «Otro» y «No refiere» (registro interno desde el panel).
+        if (isset(PqrsRegistrationRules::EXTRA_DOCUMENT_TYPES[$type])) {
+            return PqrsRegistrationRules::EXTRA_DOCUMENT_TYPES[$type];
+        }
+
         // Documentos de otros países (empresas con el portal en otro idioma).
         foreach (\App\Support\Locales::codes() as $locale) {
             $docs = __('portal.documents', [], $locale);

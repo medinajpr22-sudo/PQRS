@@ -79,7 +79,7 @@ export default function TenantDashboard({
                         icon={Inbox}
                     />
                     <StatCard
-                        label="Vencen en 3 días"
+                        label="Por vencer"
                         value={formatNumber(stats.due_soon)}
                         hint="Requieren atención prioritaria"
                         icon={AlarmClock}

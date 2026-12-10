@@ -57,6 +57,21 @@ export function translate(
     );
 }
 
+/**
+ * Plazo de respuesta en palabras: «15 días hábiles», «24 horas»…
+ * (unidad: business_days, calendar_days u hours).
+ */
+export function slaText(t: Translate, days: number, unit?: string): string {
+    const key: MessageKey =
+        unit === 'hours'
+            ? 'common.hours'
+            : unit === 'calendar_days'
+              ? 'common.calendar_days'
+              : 'common.business_days';
+
+    return t(key, { days });
+}
+
 /** Idioma del portal de la empresa actual ('es' si no hay empresa). */
 export function useLocale(): string {
     const { tenant } = usePage().props;

@@ -20,9 +20,10 @@ final class DocumentNumber implements DataAwareRule, ValidationRule
 {
     /**
      * Documentos que llevan letras: pasaporte y los de otros países
-     * (RG y RNE de Brasil; ID, licencia y Tax ID genéricos en inglés).
+     * (RG y RNE de Brasil; ID, licencia y Tax ID genéricos en inglés) y
+     * «Otro», que el equipo usa al registrar desde el panel.
      */
-    public const ALPHANUMERIC = ['PA', 'RG', 'RNE', 'ID', 'DL', 'TAX'];
+    public const ALPHANUMERIC = ['PA', 'RG', 'RNE', 'ID', 'DL', 'TAX', 'OTRO'];
 
     /** @var array<string, mixed> */
     private array $data = [];

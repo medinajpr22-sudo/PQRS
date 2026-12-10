@@ -106,6 +106,39 @@ export function daysUntil(value: string | null): number | null {
 }
 
 /**
+ * ¿La fecha cae a las 23:59 (hora de Colombia)? Los plazos en días vencen al
+ * final del día; los de horas, a una hora exacta.
+ */
+export function isEndOfDay(value: string | null | undefined): boolean {
+    if (!value) {
+        return false;
+    }
+
+    return (
+        new Intl.DateTimeFormat('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+            timeZone: TIME_ZONE,
+        }).format(new Date(value)) === '23:59'
+    );
+}
+
+/**
+ * Tiempo en horas, en palabras cortas: «5 h», «2 d 4 h», «12 d».
+ */
+export function formatHours(hours: number): string {
+    if (hours < 24) {
+        return `${hours} h`;
+    }
+
+    const days = Math.floor(hours / 24);
+    const rest = hours % 24;
+
+    return days >= 10 || rest === 0 ? `${days} d` : `${days} d ${rest} h`;
+}
+
+/**
  * Color de texto legible (blanco o casi negro) sobre un color de fondo hex.
  */
 export function readableTextColor(hex: string): string {

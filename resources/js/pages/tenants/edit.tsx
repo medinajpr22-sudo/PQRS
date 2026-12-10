@@ -7,10 +7,13 @@ import {
     Inbox,
     Palette,
     Settings2,
+    Smile,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { StatCard } from '@/components/pqrs/stat-card';
+import { SurveyEditor } from '@/components/surveys/survey-editor';
+import { SurveyQrCodes } from '@/components/surveys/survey-qr-codes';
 import { TenantStatusBadge } from '@/components/pqrs/status-badge';
 import { CompanyUsers } from '@/components/tenants/company-users';
 import type { CompanyDirectory } from '@/components/tenants/company-users';
@@ -26,10 +29,13 @@ import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import tenants from '@/routes/tenants';
 import type {
+    CatalogTemplate,
     FormSchema,
     LoginMethodOption,
     PqrsStats,
     RoleOption,
+    SlaUnitOption,
+    SurveyEditorProps,
     TenantSummary,
     TenantTheme,
 } from '@/types';
@@ -47,15 +53,21 @@ type Props = {
     roles?: RoleOption[];
     loginMethods?: LoginMethodOption[];
     microsoftLogin?: boolean;
+    slaUnits?: SlaUnitOption[];
+    riskLevels?: { value: string; label: string }[];
+    catalogTemplate?: CatalogTemplate;
+    /** Pestaña «Encuesta» (null si la base de la empresa no responde). */
+    survey?: SurveyEditorProps | null;
 };
 
-type Tab = 'general' | 'users' | 'design' | 'form';
+type Tab = 'general' | 'users' | 'design' | 'form' | 'survey';
 
 const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'general', label: 'General', icon: Settings2 },
     { key: 'users', label: 'Usuarios y sedes', icon: Users },
     { key: 'design', label: 'Diseño del portal', icon: Palette },
     { key: 'form', label: 'Formulario PQRSF', icon: ClipboardList },
+    { key: 'survey', label: 'Encuesta', icon: Smile },
 ];
 
 function initialTab(): Tab {
@@ -65,7 +77,7 @@ function initialTab(): Tab {
 
     const hash = window.location.hash.replace('#', '');
 
-    return (['general', 'users', 'design', 'form'] as Tab[]).includes(hash as Tab)
+    return (['general', 'users', 'design', 'form', 'survey'] as Tab[]).includes(hash as Tab)
         ? (hash as Tab)
         : 'general';
 }
@@ -79,6 +91,10 @@ export default function EditTenant({
     roles = [],
     loginMethods = [],
     microsoftLogin = false,
+    slaUnits = [],
+    riskLevels = [],
+    catalogTemplate,
+    survey = null,
 }: Props) {
     const [tab, setTab] = useState<Tab>(initialTab);
 
@@ -221,11 +237,40 @@ export default function EditTenant({
                     />
                 )}
 
+                {tab === 'survey' &&
+                    (survey ? (
+                        <div className="grid gap-6 2xl:grid-cols-5">
+                            <div className="2xl:col-span-3">
+                                <SurveyEditor
+                                    survey={survey.survey}
+                                    defaults={survey.defaults}
+                                    maxCustom={survey.maxCustom}
+                                    submitUrl={tenants.survey.update.url(tenant.id)}
+                                />
+                            </div>
+                            <div className="2xl:col-span-2">
+                                <SurveyQrCodes
+                                    links={survey.links}
+                                    title={survey.survey.title}
+                                    enabled={survey.survey.enabled}
+                                />
+                            </div>
+                        </div>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            No se pudo leer la base de datos de la empresa.
+                        </p>
+                    ))}
+
                 {tab === 'form' && (
                     <div className="max-w-5xl">
                         <FormBuilder
                             tenantId={tenant.id}
                             schema={tenant.form_schema}
+                            slaUnits={slaUnits}
+                            riskLevels={riskLevels}
+                            template={catalogTemplate}
+                            radicadoPrefix={tenant.radicado_prefix}
                         />
                     </div>
                 )}

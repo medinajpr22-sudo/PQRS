@@ -13,13 +13,14 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id
  * @property string $name
+ * @property string|null $code Código para el radicado por sede (p. ej. «33»)
  * @property bool $is_active
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
 class Sede extends Model
 {
-    protected $fillable = ['name', 'is_active'];
+    protected $fillable = ['name', 'code', 'is_active'];
 
     protected function casts(): array
     {

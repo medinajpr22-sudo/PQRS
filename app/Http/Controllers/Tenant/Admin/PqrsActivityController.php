@@ -10,6 +10,7 @@ use App\Services\PqrsService;
 use App\Support\UploadLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
@@ -26,8 +27,15 @@ class PqrsActivityController extends Controller
         $data = $request->validate([
             'type' => ['required', Rule::in([PqrsActivity::TYPE_NOTE, PqrsActivity::TYPE_RESPONSE])],
             'body' => ['required', 'string', 'min:5', 'max:10000'],
+            // Fecha real en que se le respondió al usuario, si fue por fuera
+            // de la plataforma (buzón, escrito, llamada). Vacía = ahora.
+            'responded_at' => ['nullable', 'date', 'before_or_equal:now', 'after_or_equal:'.($pqrs->received_at ?? $pqrs->created_at)->toDateTimeString()],
             ...UploadLimits::rules('attachments', self::MAX_FILES),
-        ], UploadLimits::messages('attachments', self::MAX_FILES), ['body' => 'mensaje', 'attachments.*' => 'archivo adjunto']);
+        ], [
+            ...UploadLimits::messages('attachments', self::MAX_FILES),
+            'responded_at.before_or_equal' => 'La fecha de respuesta no puede ser futura.',
+            'responded_at.after_or_equal' => 'La fecha de respuesta no puede ser anterior a la de recibido.',
+        ], ['body' => 'mensaje', 'attachments.*' => 'archivo adjunto', 'responded_at' => 'fecha de respuesta']);
 
         /** @var Tenant $tenant */
         $tenant = tenant();
@@ -44,6 +52,7 @@ class PqrsActivityController extends Controller
             $data['body'],
             array_values($request->file('attachments', [])),
             take: $request->boolean('take'),
+            respondedAt: filled($data['responded_at'] ?? null) ? Carbon::parse($data['responded_at']) : null,
         );
 
         Inertia::flash('toast', [

@@ -10,6 +10,10 @@ return [
             'label' => 'Request',
             'description' => 'A request in which a person, for general or personal reasons, asks the organization to resolve a situation, provide a service or information, or supply copies of documents, among others.',
         ],
+        'derecho_peticion' => [
+            'label' => 'Right of petition',
+            'description' => 'A formal request invoking the constitutional right of petition, which must be answered on the merits within the legal term.',
+        ],
         'queja' => [
             'label' => 'Complaint',
             'description' => 'A statement expressing dissatisfaction with the conduct of a member of staff.',
@@ -29,6 +33,10 @@ return [
         'denuncia' => [
             'label' => 'Report',
             'description' => 'A report of irregular conduct or possible acts of corruption.',
+        ],
+        'tutela' => [
+            'label' => 'Tutela (constitutional action)',
+            'description' => 'A constitutional protection action notified to the organization by a judge to protect a fundamental right.',
         ],
     ],
 

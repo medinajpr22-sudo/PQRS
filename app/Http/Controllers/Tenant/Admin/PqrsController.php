@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Tenant\Admin;
 
+use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
+use App\Enums\RiskLevel;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Pqrs;
@@ -13,8 +15,10 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Services\PqrsExport;
 use App\Services\PqrsFormRules;
+use App\Services\PqrsRegistrationRules;
 use App\Services\PqrsService;
 use App\Support\PqrsFilters;
+use App\Support\Sla;
 use App\Support\UploadLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +36,8 @@ class PqrsController extends Controller
     {
         /** @var Tenant $tenant */
         $tenant = tenant();
-        $types = collect($tenant->resolvedFormSchema()['types'])->keyBy('key');
+        $schema = $tenant->resolvedFormSchema();
+        $types = collect($schema['types'])->keyBy('key');
 
         $filters = PqrsFilters::fromRequest($request);
         $user = $request->user();
@@ -51,7 +56,17 @@ class PqrsController extends Controller
             'types' => $types->map(fn ($t) => ['value' => $t['key'], 'label' => $t['label']])->values(),
             'staff' => self::staffOptions($user),
             'sedes' => self::sedeFilterOptions($user),
+            'channels' => array_map(fn (PqrsChannel $c) => ['value' => $c->value, 'label' => $c->label()], PqrsChannel::cases()),
+            'riskLevels' => ! empty($schema['risk_levels'])
+                ? array_map(fn (array $r) => ['value' => $r['value'], 'label' => $r['label']], RiskLevel::options())
+                : [],
+            // Semáforo de las abiertas que ve (para las píldoras de arriba).
+            'dueCounts' => collect(Pqrs::DUE_STATES)
+                ->mapWithKeys(fn (string $state) => [$state => Pqrs::visibleTo($user)->whereDueState($state)->count()])
+                ->all(),
             'canExport' => $user->can('export-pqrs'),
+            // Registrar las que llegan por otros medios: administradores y agentes con sede.
+            'canRegister' => $user->isAdmin() || $user->sedes()->where('is_active', true)->exists(),
             // Para las píldoras «Todas · Mis PQRSF · Sin responsable».
             'counts' => [
                 'all' => Pqrs::visibleTo($user)->count(),
@@ -86,9 +101,10 @@ class PqrsController extends Controller
     {
         /** @var Tenant $tenant */
         $tenant = tenant();
-        $types = collect($tenant->resolvedFormSchema()['types'])->keyBy('key');
+        $schema = $tenant->resolvedFormSchema();
+        $types = collect($schema['types'])->keyBy('key');
 
-        $pqrs->load(['activities.user', 'activities.attachments', 'attachments', 'assignee', 'sede']);
+        $pqrs->load(['activities.user', 'activities.attachments', 'attachments', 'assignee', 'sede', 'registeredBy']);
 
         // Adjuntos enviados por el ciudadano al radicar.
         $createdActivityId = $pqrs->activities->firstWhere('type', PqrsActivity::TYPE_CREATED)?->id;
@@ -99,6 +115,19 @@ class PqrsController extends Controller
             'pqrs' => [
                 ...self::listItem($pqrs, $types),
                 'channel' => $pqrs->channel,
+                'channel_label' => PqrsChannel::labelFor($pqrs->channel),
+                'received_at' => $pqrs->received_at ?? $pqrs->created_at,
+                'registered_by' => $pqrs->registeredBy?->name,
+                // Área, motivo y atributo de la calidad (quejas y reclamos).
+                'management' => array_filter([
+                    'complaint_area' => $pqrs->complaint_area,
+                    'reason_group' => $pqrs->reason_group,
+                    'reason' => $pqrs->reason,
+                    'quality_attribute' => $pqrs->quality_attribute,
+                ]) ?: null,
+                // Llegó por otro medio o sin correo: al responder se pide la
+                // fecha real en que se le respondió al usuario.
+                'asks_response_date' => $pqrs->channel !== PqrsChannel::Web->value || $pqrs->requester_email === null,
                 'requester_document_type' => $pqrs->requester_document_type,
                 'requester_document_type_label' => PqrsFormRules::DOCUMENT_TYPES[$pqrs->requester_document_type] ?? null,
                 'requester_document' => $pqrs->requester_document,
@@ -109,7 +138,8 @@ class PqrsController extends Controller
                 'extra_fields' => $pqrs->extra_fields ?? [],
                 'responded_at' => $pqrs->responded_at,
                 'closed_at' => $pqrs->closed_at,
-                'sla_days' => $types[$pqrs->type]['sla_days'] ?? null,
+                // «24 horas», «15 días hábiles»… (por tipo o por nivel de riesgo).
+                'sla_label' => Sla::label(Sla::for($schema, $pqrs->type, $pqrs->risk_level)),
                 'attachments' => $requesterAttachments->map(fn (PqrsAttachment $a) => self::attachment($a))->values(),
                 'activities' => $pqrs->activities->map(fn (PqrsActivity $a) => [
                     'id' => $a->id,
@@ -118,6 +148,8 @@ class PqrsController extends Controller
                     'is_public' => $a->is_public,
                     'user' => $a->user?->only(['id', 'name']),
                     'created_at' => $a->created_at,
+                    // Respuesta dada por fuera de la plataforma: fecha real.
+                    'responded_at' => $a->meta['responded_at'] ?? null,
                     'attachments' => $a->type === PqrsActivity::TYPE_CREATED
                         ? []
                         : $a->attachments->map(fn (PqrsAttachment $f) => self::attachment($f)),
@@ -171,7 +203,7 @@ class PqrsController extends Controller
             'affected_email' => $pqrs->affected_email,
             'eps' => $pqrs->eps,
             'health_regime' => $pqrs->health_regime
-                ? (PqrsFormRules::HEALTH_REGIMES[$pqrs->health_regime] ?? $pqrs->health_regime)
+                ? (PqrsRegistrationRules::regimes()[$pqrs->health_regime] ?? PqrsFormRules::HEALTH_REGIMES[$pqrs->health_regime] ?? $pqrs->health_regime)
                 : null,
             'service' => $pqrs->service,
             'attended_on' => $pqrs->attended_on?->toDateString(),
@@ -345,8 +377,14 @@ class PqrsController extends Controller
             'requester_name' => $pqrs->requester_name,
             'requester_email' => $pqrs->requester_email,
             'created_at' => $pqrs->created_at,
+            'received_at' => $pqrs->received_at ?? $pqrs->created_at,
+            'channel' => $pqrs->channel,
             'due_at' => $pqrs->due_at,
             'is_overdue' => $pqrs->isOverdue(),
+            // Semáforo calculado en el servidor (depende del plazo de cada una).
+            'due_state' => $pqrs->dueState(),
+            'hours_open' => $pqrs->hoursOpen(),
+            'answered_on_time' => $pqrs->answeredOnTime(),
             'assignee' => $pqrs->assignee?->only(['id', 'name']),
             'sede' => $pqrs->sede?->only(['id', 'name']),
             'risk_level' => $pqrs->risk_level?->value,

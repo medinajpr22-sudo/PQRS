@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Central;
 
 use App\Enums\LoginMethod;
+use App\Enums\RiskLevel;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Tenant\Admin\SedeController;
@@ -12,7 +13,9 @@ use App\Models\Tenant;
 use App\Services\CompanyUsers;
 use App\Services\MicrosoftLogin;
 use App\Services\TenantProvisioner;
+use App\Support\Catalogs;
 use App\Support\Locales;
+use App\Support\Sla;
 use App\Support\TenantDefaults;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -92,6 +95,10 @@ class TenantController extends Controller
             'layouts' => TenantDefaults::LAYOUTS,
             'fonts' => collect(TenantDefaults::FONTS)->map(fn ($f, $key) => ['value' => $key, 'label' => $f['label'], 'family' => $f['family'], 'bunny' => $f['bunny']])->values(),
             'fieldTypes' => TenantDefaults::FIELD_TYPES,
+            // Pestaña «Formulario»: plazos, niveles de riesgo y plantilla de catálogos.
+            'slaUnits' => Sla::unitOptions(),
+            'riskLevels' => array_map(fn (array $r) => ['value' => $r['value'], 'label' => $r['label']], RiskLevel::options()),
+            'catalogTemplate' => [...Catalogs::healthTemplate(), 'services' => Catalogs::healthPrograms()],
             // Pestaña «Usuarios y sedes». null si la base de la empresa no responde.
             'directory' => rescue(fn () => TenantUserController::inTenant($tenant, fn () => [
                 'users' => $companyUsers->list(),
@@ -101,6 +108,8 @@ class TenantController extends Controller
             'roles' => UserRole::options(),
             'loginMethods' => LoginMethod::options(),
             'microsoftLogin' => $microsoft->enabled(),
+            // Pestaña «Encuesta»: preguntas y enlaces por sede.
+            'survey' => TenantSurveyController::editorProps($tenant),
         ]);
     }
 

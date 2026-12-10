@@ -54,11 +54,13 @@ type Props = {
 
 const TYPE_LABELS: Record<string, string> = {
     peticion: 'Peticiones',
+    derecho_peticion: 'Derechos de petición',
     queja: 'Quejas',
     reclamo: 'Reclamos',
     sugerencia: 'Sugerencias',
     felicitacion: 'Felicitaciones',
     denuncia: 'Denuncias',
+    tutela: 'Tutelas',
 };
 
 export default function Dashboard({

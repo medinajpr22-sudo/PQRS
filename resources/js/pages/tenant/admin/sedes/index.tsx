@@ -4,6 +4,7 @@ import { useState } from 'react';
 import SedeController from '@/actions/App/Http/Controllers/Tenant/Admin/SedeController';
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/pqrs/page-header';
+import { SedeCodeField } from '@/components/sede-code-field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -19,14 +20,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import admin from '@/routes/tenant/admin';
 
-type SedeRow = {
-    id: number;
-    name: string;
-    is_active: boolean;
-    agents_count: number;
-    open_pqrs_count: number;
-    total_pqrs_count: number;
-};
+import type { SedeRow } from '@/types';
 
 export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
     const [creating, setCreating] = useState(false);
@@ -57,6 +51,9 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                         Sede
                                     </th>
                                     <th className="px-4 py-3 font-medium">
+                                        Código
+                                    </th>
+                                    <th className="px-4 py-3 font-medium">
                                         Estado
                                     </th>
                                     <th className="px-4 py-3 font-medium">
@@ -75,7 +72,7 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                 {sedes.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={6}
+                                            colSpan={7}
                                             className="px-4 py-8 text-center text-muted-foreground"
                                         >
                                             Aún no hay sedes. Mientras no
@@ -89,6 +86,13 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                     <tr key={s.id}>
                                         <td className="px-4 py-3 font-medium">
                                             {s.name}
+                                        </td>
+                                        <td className="px-4 py-3 font-mono text-xs">
+                                            {s.code ?? (
+                                                <span className="text-muted-foreground">
+                                                    —
+                                                </span>
+                                            )}
                                         </td>
                                         <td className="px-4 py-3">
                                             {s.is_active ? (
@@ -160,6 +164,10 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                     />
                                     <InputError message={errors.name} />
                                 </div>
+                                <SedeCodeField
+                                    id="new-sede-code"
+                                    error={errors.code}
+                                />
                                 <DialogFooter className="gap-2">
                                     <Button
                                         type="button"
@@ -212,6 +220,11 @@ export default function SedesIndex({ sedes }: { sedes: SedeRow[] }) {
                                             />
                                             <InputError message={errors.name} />
                                         </div>
+                                        <SedeCodeField
+                                            id="sede-code"
+                                            defaultValue={editing.code}
+                                            error={errors.code}
+                                        />
                                         <div className="grid gap-2">
                                             <Label htmlFor="sede-active">
                                                 Estado

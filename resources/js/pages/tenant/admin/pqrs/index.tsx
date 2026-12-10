@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Download, Inbox, Search, X } from 'lucide-react';
+import { Download, FilePlus2, Inbox, Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { DueDate, DueLight, DueLightLegend } from '@/components/pqrs/due-date';
 import { FilterPills } from '@/components/pqrs/filter-pills';
@@ -16,7 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatHours } from '@/lib/format';
 import { filtersToQuery, hasActiveFilters } from '@/lib/pqrs-filters';
 import admin from '@/routes/tenant/admin';
 import type {
@@ -35,7 +35,15 @@ type Props = {
     staff: StaffOption[];
     sedes: Option[];
     counts: { all: number; mine: number; none: number };
+    /** Canales de presentación (portal, buzón, correo, escrito). */
+    channels?: Option[];
+    /** Niveles de riesgo de los reclamos (vacío si la empresa no los usa). */
+    riskLevels?: Option[];
+    /** Abiertas en plazo, por vencer y vencidas (semáforo). */
+    dueCounts?: Record<'on_time' | 'due_soon' | 'overdue', number>;
     canExport: boolean;
+    /** Puede registrar PQRSF que llegan por buzón, correo o escrito. */
+    canRegister?: boolean;
 };
 
 export default function PqrsIndex({
@@ -46,7 +54,11 @@ export default function PqrsIndex({
     staff,
     sedes,
     counts,
+    channels = [],
+    riskLevels = [],
+    dueCounts,
     canExport,
+    canRegister = false,
 }: Props) {
     const isMine = filters.assigned === 'me';
     const [search, setSearch] = useState(filters.search);
@@ -80,22 +92,36 @@ export default function PqrsIndex({
                             : 'Busca, filtra y gestiona las solicitudes radicadas.'
                     }
                     actions={
-                        canExport && (
-                            <Button
-                                asChild
-                                className="h-11 rounded-xl px-5 font-bold shadow-md"
-                            >
-                                {/* Descarga lo que se ve: con los mismos filtros. */}
-                                <a
-                                    href={admin.pqrs.export.url({
-                                        query: filtersToQuery(filters),
-                                    })}
+                        <div className="flex flex-wrap gap-2">
+                            {canRegister && (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    className="h-11 rounded-xl px-5 font-bold"
                                 >
-                                    <Download />
-                                    Descargar Excel
-                                </a>
-                            </Button>
-                        )
+                                    <Link href={admin.pqrs.create()}>
+                                        <FilePlus2 />
+                                        Registrar PQRSF
+                                    </Link>
+                                </Button>
+                            )}
+                            {canExport && (
+                                <Button
+                                    asChild
+                                    className="h-11 rounded-xl px-5 font-bold shadow-md"
+                                >
+                                    {/* Descarga lo que se ve: con los mismos filtros. */}
+                                    <a
+                                        href={admin.pqrs.export.url({
+                                            query: filtersToQuery(filters),
+                                        })}
+                                    >
+                                        <Download />
+                                        Descargar Excel
+                                    </a>
+                                </Button>
+                            )}
+                        </div>
                     }
                 />
 
@@ -117,6 +143,37 @@ export default function PqrsIndex({
                     }
                     onChange={(assigned) => apply({ assigned: assigned ?? '' })}
                 />
+
+                {dueCounts && (
+                    <FilterPills
+                        label="Semáforo"
+                        options={[
+                            { value: null, label: 'Todas' },
+                            {
+                                value: 'on_time',
+                                label: 'En plazo',
+                                count: dueCounts.on_time,
+                            },
+                            {
+                                value: 'due_soon',
+                                label: 'Por vencer',
+                                count: dueCounts.due_soon,
+                            },
+                            {
+                                value: 'overdue',
+                                label: 'Vencidas',
+                                count: dueCounts.overdue,
+                            },
+                        ]}
+                        value={
+                            filters.due ||
+                            (filters.overdue ? 'overdue' : null)
+                        }
+                        onChange={(due) =>
+                            apply({ due: due ?? '', overdue: false })
+                        }
+                    />
+                )}
 
                 <Card className="gap-0 py-0">
                     <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
@@ -152,20 +209,68 @@ export default function PqrsIndex({
                                 ))}
                             </NativeSelect>
                             <NativeSelect
-                                aria-label="Tipo"
+                                aria-label="Clasificación"
                                 value={filters.type ?? ''}
                                 onChange={(e) =>
-                                    apply({ type: e.target.value })
+                                    apply({
+                                        type: e.target.value,
+                                        risk:
+                                            e.target.value === 'reclamo'
+                                                ? filters.risk
+                                                : '',
+                                    })
                                 }
-                                className="w-40"
+                                className="w-44"
                             >
-                                <option value="">Todos los tipos</option>
+                                <option value="">Todas las clasificaciones</option>
                                 {types.map((t) => (
                                     <option key={t.value} value={t.value}>
                                         {t.label}
                                     </option>
                                 ))}
                             </NativeSelect>
+                            {riskLevels.length > 0 &&
+                                (filters.type === 'reclamo' ||
+                                    !!filters.risk) && (
+                                    <NativeSelect
+                                        aria-label="Nivel de riesgo"
+                                        value={filters.risk ?? ''}
+                                        onChange={(e) =>
+                                            apply({
+                                                risk: e.target.value,
+                                                type: 'reclamo',
+                                            })
+                                        }
+                                        className="w-40"
+                                    >
+                                        <option value="">Todo riesgo</option>
+                                        {riskLevels.map((r) => (
+                                            <option
+                                                key={r.value}
+                                                value={r.value}
+                                            >
+                                                {r.label}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                )}
+                            {channels.length > 0 && (
+                                <NativeSelect
+                                    aria-label="Canal"
+                                    value={filters.channel ?? ''}
+                                    onChange={(e) =>
+                                        apply({ channel: e.target.value })
+                                    }
+                                    className="w-44"
+                                >
+                                    <option value="">Todos los canales</option>
+                                    {channels.map((c) => (
+                                        <option key={c.value} value={c.value}>
+                                            {c.label}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                            )}
                             {sedes.length > 0 && (
                                 <NativeSelect
                                     aria-label="Sede"
@@ -209,8 +314,8 @@ export default function PqrsIndex({
                             </NativeSelect>
                             <Input
                                 type="date"
-                                aria-label="Radicadas desde"
-                                title="Radicadas desde"
+                                aria-label="Recibidas desde"
+                                title="Recibidas desde"
                                 value={filters.from}
                                 max={filters.to || undefined}
                                 onChange={(e) =>
@@ -223,23 +328,27 @@ export default function PqrsIndex({
                             </span>
                             <Input
                                 type="date"
-                                aria-label="Radicadas hasta"
-                                title="Radicadas hasta"
+                                aria-label="Recibidas hasta"
+                                title="Recibidas hasta"
                                 value={filters.to}
                                 min={filters.from || undefined}
                                 onChange={(e) => apply({ to: e.target.value })}
                                 className="w-38"
                             />
-                            <div className="flex items-center gap-2">
-                                <Checkbox
-                                    id="overdue"
-                                    checked={filters.overdue}
-                                    onCheckedChange={(v) =>
-                                        apply({ overdue: v === true })
-                                    }
-                                />
-                                <Label htmlFor="overdue">Solo vencidas</Label>
-                            </div>
+                            {!dueCounts && (
+                                <div className="flex items-center gap-2">
+                                    <Checkbox
+                                        id="overdue"
+                                        checked={filters.overdue}
+                                        onCheckedChange={(v) =>
+                                            apply({ overdue: v === true })
+                                        }
+                                    />
+                                    <Label htmlFor="overdue">
+                                        Solo vencidas
+                                    </Label>
+                                </div>
+                            )}
                             <div className="flex items-center gap-2">
                                 <Checkbox
                                     id="open"
@@ -288,7 +397,10 @@ export default function PqrsIndex({
                                         Responsable
                                     </th>
                                     <th className="px-4 py-3 font-medium">
-                                        Radicada
+                                        Recibida
+                                    </th>
+                                    <th className="px-4 py-3 font-medium">
+                                        Abierta
                                     </th>
                                     <th className="px-4 py-3 font-medium">
                                         Vence
@@ -299,7 +411,7 @@ export default function PqrsIndex({
                                 {pqrs.data.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={7}
+                                            colSpan={8}
                                             className="px-4 py-16 text-center"
                                         >
                                             <Inbox className="mx-auto size-8 text-muted-foreground" />
@@ -396,7 +508,34 @@ export default function PqrsIndex({
                                             </p>
                                         </td>
                                         <td className="px-4 py-3 whitespace-nowrap tabular-nums">
-                                            {formatDate(p.created_at)}
+                                            {formatDate(
+                                                p.received_at ?? p.created_at,
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                                            {p.hours_open !== undefined && (
+                                                <span
+                                                    title={
+                                                        p.answered_on_time ===
+                                                        false
+                                                            ? 'Respondida fuera del plazo'
+                                                            : p.answered_on_time
+                                                              ? 'Respondida dentro del plazo'
+                                                              : 'Tiempo desde que se recibió'
+                                                    }
+                                                    className={
+                                                        p.answered_on_time ===
+                                                        false
+                                                            ? 'text-red-600 dark:text-red-400'
+                                                            : p.due_state ===
+                                                                'done'
+                                                              ? 'text-muted-foreground'
+                                                              : ''
+                                                    }
+                                                >
+                                                    {formatHours(p.hours_open)}
+                                                </span>
+                                            )}
                                         </td>
                                         <td className="px-4 py-3 whitespace-nowrap">
                                             <DueDate

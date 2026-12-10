@@ -6,6 +6,7 @@ use AltchaOrg\Altcha\Challenge;
 use AltchaOrg\Altcha\Payload;
 use AltchaOrg\Altcha\SolveChallengeOptions;
 use App\Enums\PqrsStatus;
+use App\Enums\RiskLevel;
 use App\Enums\UserRole;
 use App\Http\Controllers\Tenant\PqrsTrackingController;
 use App\Mail\MicrosoftGraphTransport;
@@ -2372,4 +2373,828 @@ test('company admins choose how their users sign in', function () {
 
     expect($tenant->run(fn () => User::where('email', 'solo@psiq.test')->sole()->loginMethod()))
         ->toBe(\App\Enums\LoginMethod::Microsoft);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Fase 1 del módulo de gestión: códigos de sede, radicado por sede,
+| plazos configurables y catálogos
+|--------------------------------------------------------------------------
+*/
+
+test('sedes can have a unique code in capitals', function () {
+    $superAdmin = User::factory()->create();
+    $tenant = makeCompany('codigos');
+    $admin = $tenant->run(fn () => User::first());
+    $store = route('tenants.sedes.store', $tenant);
+
+    $this->actingAs($superAdmin)->post($store, ['name' => 'Neiva', 'code' => ' 33 '])->assertSessionHasNoErrors();
+    $this->actingAs($superAdmin)->post($store, ['name' => 'Yopal', 'code' => '33'])->assertSessionHasErrors('code');
+    $this->actingAs($superAdmin)->post($store, ['name' => 'Pasto', 'code' => 'P-1'])->assertSessionHasErrors('code');
+    $this->actingAs($superAdmin)->post($store, ['name' => 'Bello', 'code' => ''])->assertSessionHasNoErrors();
+
+    // El administrador de la empresa también lo pone desde su panel (en mayúsculas).
+    $bello = $tenant->run(fn () => Sede::where('name', 'Bello')->sole());
+    $this->actingAs($admin)
+        ->put(portal($tenant, "admin/sedes/{$bello->id}"), ['name' => 'Bello', 'code' => 'bel', 'is_active' => true])
+        ->assertSessionHasNoErrors();
+
+    expect($tenant->run(fn () => Sede::orderBy('name')->pluck('code', 'name')->all()))
+        ->toBe(['Bello' => 'BEL', 'Neiva' => '33']);
+
+    // Sin el campo, el código no se borra.
+    $this->actingAs($admin)
+        ->put(portal($tenant, "admin/sedes/{$bello->id}"), ['name' => 'Bello', 'is_active' => true])
+        ->assertSessionHasNoErrors();
+    expect($tenant->run(fn () => Sede::find($bello->id)->code))->toBe('BEL');
+});
+
+test('radicados can be numbered per sede', function () {
+    Notification::fake();
+    $tenant = makeCompany('porsede', ['radicado_format' => 'sede']);
+    [$neiva, $yopal] = $tenant->run(fn () => [
+        Sede::create(['name' => 'Neiva', 'code' => '33', 'is_active' => true]),
+        makeSede('Yopal'), // sin código
+    ]);
+    $year = now()->year;
+
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id]))->assertSessionHasNoErrors();
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id]));
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $yopal->id]));
+
+    expect($tenant->run(fn () => Pqrs::orderBy('id')->pluck('radicado')->all()))
+        ->toBe(["POR-33-{$year}-0001", "POR-33-{$year}-0002", "POR-{$year}-00001"]);
+
+    // Con el formato por empresa, la sede no cambia el número.
+    $otra = makeCompany('porempresa');
+    $sede = $otra->run(fn () => Sede::create(['name' => 'Neiva', 'code' => '33', 'is_active' => true]));
+    $this->post(portal($otra, 'radicar'), validSubmission(['sede_id' => $sede->id]));
+    expect($otra->run(fn () => Pqrs::sole()->radicado))->toBe("POR-{$year}-00001");
+});
+
+test('response deadlines follow each classification and risk level', function () {
+    Notification::fake();
+    // Martes 1 de diciembre de 2026, 10:00.
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 10:00:00'));
+
+    $tenant = makeCompany('plazos', [
+        'risk_levels' => true,
+        'types' => [
+            ['key' => 'queja', 'sla_days' => 5, 'sla_unit' => 'calendar_days'],
+        ],
+    ]);
+
+    $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'reclamo', 'risk_level' => 'vital', 'subject' => 'Vital']));
+    $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'reclamo', 'risk_level' => 'simple', 'subject' => 'Simple']));
+    $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'queja', 'subject' => 'Queja']));
+    $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'peticion', 'subject' => 'Petición']));
+
+    $due = $tenant->run(fn () => Pqrs::orderBy('id')->get()->mapWithKeys(fn (Pqrs $p) => [$p->subject => $p->due_at->format('Y-m-d H:i')])->all());
+
+    expect($due)->toBe([
+        'Vital' => '2026-12-02 10:00',     // 24 horas
+        'Simple' => '2026-12-04 10:00',    // 72 horas
+        'Queja' => '2026-12-06 23:59',     // 5 días calendario
+        // 15 días hábiles (sin fines de semana ni festivos, como el 8 de diciembre).
+        'Petición' => \App\Support\BusinessDays::add(now(), 15)->format('Y-m-d H:i'),
+    ]);
+    expect($due['Petición'])->toBe('2026-12-23 23:59');
+
+    // Al reclasificar se recalcula con el plazo nuevo (desde la radicación).
+    $admin = $tenant->run(fn () => User::first());
+    $radicado = $tenant->run(fn () => Pqrs::where('subject', 'Petición')->value('radicado'));
+    $this->actingAs($admin)->patch(portal($tenant, "admin/pqrs/{$radicado}/tipo"), ['type' => 'queja'])->assertSessionHasNoErrors();
+    expect($tenant->run(fn () => Pqrs::where('subject', 'Petición')->sole()->due_at->format('Y-m-d H:i')))->toBe('2026-12-06 23:59');
+
+    // El detalle muestra el plazo en palabras.
+    $this->actingAs($admin)->get(portal($tenant, "admin/pqrs/{$radicado}"))
+        ->assertInertia(fn (Assert $page) => $page->where('pqrs.sla_label', '5 días calendario'));
+});
+
+test('the super admin configures deadlines, radicado format and catalogs', function () {
+    $tenant = makeCompany('config');
+    $schema = $tenant->resolvedFormSchema();
+
+    expect(collect($schema['types'])->pluck('key')->all())->toContain('derecho_peticion', 'tutela')
+        ->and(collect($schema['types'])->firstWhere('key', 'tutela'))->toMatchArray(['enabled' => false, 'sla_days' => 10])
+        ->and($schema['risk_sla']['vital'])->toBe(['value' => 24, 'unit' => 'hours'])
+        ->and($schema['radicado_format'])->toBe('company');
+
+    $types = collect($schema['types'])->map(fn (array $t) => $t['key'] === 'derecho_peticion'
+        ? [...$t, 'enabled' => true, 'sla_days' => 10, 'sla_unit' => 'business_days']
+        : $t)->all();
+
+    $this->actingAs(User::factory()->create())->get(route('tenants.edit', $tenant))
+        ->assertInertia(fn (Assert $page) => $page->has('slaUnits', 3)->has('catalogTemplate.claim_reasons', 4));
+
+    // Más de 720 horas no se permite.
+    $this->put(route('tenants.form.update', $tenant), [
+        ...$schema,
+        'risk_sla' => [...$schema['risk_sla'], 'vital' => ['value' => 800, 'unit' => 'hours']],
+    ])->assertSessionHasErrors('risk_sla.vital.value');
+
+    $this->put(route('tenants.form.update', $tenant), [
+        ...$schema,
+        'types' => $types,
+        'radicado_format' => 'sede',
+        'risk_sla' => [...$schema['risk_sla'], 'vital' => ['value' => 12, 'unit' => 'hours']],
+        'catalogs' => [
+            ...$schema['catalogs'],
+            'complaint_areas' => ['Recepción', ' recepción ', 'Farmacia'],
+            'claim_reasons' => [['group' => 'Demoras', 'items' => ['Demora en la atención']]],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    $saved = $tenant->fresh()->resolvedFormSchema();
+    expect($saved['radicado_format'])->toBe('sede')
+        ->and($saved['risk_sla']['vital'])->toBe(['value' => 12, 'unit' => 'hours'])
+        ->and(collect($saved['types'])->firstWhere('key', 'derecho_peticion'))->toMatchArray(['enabled' => true, 'sla_days' => 10])
+        ->and($saved['catalogs']['complaint_areas'])->toBe(['Recepción', 'Farmacia'])
+        ->and($saved['catalogs']['claim_reasons'])->toBe([['group' => 'Demoras', 'items' => ['Demora en la atención']]]);
+
+    // Habilitado, el derecho de petición ya se puede radicar desde el portal.
+    Notification::fake();
+    $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'derecho_peticion']))->assertSessionHasNoErrors();
+});
+
+test('company admins edit their catalogs and deadlines, agents cannot', function () {
+    $tenant = makeCompany('catalogo', ['risk_levels' => true]);
+    [$admin, $agente] = $tenant->run(fn () => [User::first(), makeStaff('ana')]);
+
+    $this->actingAs($agente)->get(portal($tenant, 'admin/catalogos'))->assertForbidden();
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/catalogos'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/catalogs')
+            ->has('riskLevels', 3)
+            ->has('template.eps')
+            ->where('settings.risk_sla.priorizado', ['value' => 48, 'unit' => 'hours']));
+
+    $settings = \App\Http\Controllers\Tenant\Admin\CatalogController::settingsFrom($tenant->resolvedFormSchema());
+    $types = collect($settings['types'])->map(fn (array $t) => $t['key'] === 'queja'
+        ? [...$t, 'sla_days' => 8, 'sla_unit' => 'hours', 'label' => 'Otro nombre', 'enabled' => false]
+        : $t)->all();
+
+    $this->actingAs($admin)->put(portal($tenant, 'admin/catalogos'), [
+        ...$settings,
+        'types' => $types,
+        'services' => ['Hemodiálisis', 'Nefroprevención'],
+        'catalogs' => [...$settings['catalogs'], 'eps' => ['Nueva EPS', 'Sanitas'], 'quality_attributes' => ['Oportunidad']],
+    ])->assertSessionHasNoErrors();
+
+    $saved = $tenant->fresh()->resolvedFormSchema();
+    $queja = collect($saved['types'])->firstWhere('key', 'queja');
+
+    // Solo cambia el plazo: el nombre y si está habilitado siguen igual.
+    expect($queja)->toMatchArray(['sla_days' => 8, 'sla_unit' => 'hours', 'label' => 'Queja', 'enabled' => true])
+        ->and($saved['services'])->toBe(['Hemodiálisis', 'Nefroprevención'])
+        ->and($saved['catalogs']['eps'])->toBe(['Nueva EPS', 'Sanitas'])
+        ->and($saved['catalogs']['quality_attributes'])->toBe(['Oportunidad']);
+
+    $this->actingAs($agente)->put(portal($tenant, 'admin/catalogos'), $settings)->assertForbidden();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Fase 2: registro interno de PQRSF (buzón, correo, radicado escrito)
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * Empresa de salud con catálogos, niveles de riesgo, un programa y dos sedes.
+ *
+ * @return array{0: Tenant, 1: Sede, 2: Sede, 3: User}
+ */
+function makeHealthCompany(string $id): array
+{
+    $tenant = makeCompany($id, [
+        'risk_levels' => true,
+        'services' => ['Hemodiálisis', 'Consulta externa'],
+        'catalogs' => \App\Support\Catalogs::healthTemplate(),
+    ]);
+
+    [$neiva, $yopal, $admin] = $tenant->run(fn () => [makeSede('Neiva'), makeSede('Yopal'), User::first()]);
+
+    return [$tenant, $neiva, $yopal, $admin];
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function internalSubmission(array $overrides = []): array
+{
+    return array_merge([
+        'channel' => 'buzon',
+        'received_at' => now()->subDays(2)->format('Y-m-d\TH:i'),
+        'anonymous' => '0',
+        'requester_name' => 'María Arrieta',
+        'requester_document_type' => 'CC',
+        'requester_document' => '43803746',
+        'requester_phone' => '3148278683',
+        'affected_name' => 'María Arrieta',
+        'affected_document_type' => 'CC',
+        'affected_document' => '43803746',
+        'eps' => 'Savia Salud',
+        'health_regime' => 'subsidiado',
+        'service' => 'Hemodiálisis',
+        'classification' => 'peticion',
+        'description' => 'Solicita copia de la historia clínica del último mes.',
+    ], $overrides);
+}
+
+test('staff register pqrs that arrive by other channels', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 15:00:00'));
+    [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('interno');
+    $agente = $tenant->run(fn () => makeStaff('carla', sedes: [$neiva]));
+
+    // El agente solo registra en sus sedes.
+    $this->actingAs($agente)->get(portal($tenant, 'admin/pqrs/registrar'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/pqrs/create')
+            ->has('sedes', 1)
+            ->has('channels', 3)
+            ->where('classifications.3.value', 'reclamo:simple'));
+    $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), internalSubmission(['sede_id' => $yopal->id]))
+        ->assertSessionHasErrors('sede_id');
+
+    // Queja anónima del buzón: pide área, motivo y atributo de la calidad.
+    $queja = internalSubmission([
+        'sede_id' => $neiva->id,
+        'anonymous' => '1',
+        'classification' => 'queja',
+        'received_at' => '2026-12-07 08:30',
+        'description' => 'El personal de recepción fue grosero con mi mamá.',
+    ]);
+    $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), [...$queja, 'complaint_area' => 'Cocina'])
+        ->assertSessionHasErrors(['complaint_area', 'complaint_reason', 'quality_attribute']);
+
+    $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), [
+        ...$queja,
+        'complaint_area' => 'Recepción',
+        'complaint_reason' => 'Trato irrespetuoso y poco humanizado',
+        'quality_attribute' => 'Oportunidad',
+    ])->assertSessionHasNoErrors();
+
+    $pqrs = $tenant->run(fn () => Pqrs::latest('id')->first());
+    expect($pqrs->only(['channel', 'complaint_area', 'reason', 'quality_attribute', 'is_anonymous', 'requester_name', 'affected_document', 'eps', 'service', 'registered_by']))
+        ->toBe([
+            'channel' => 'buzon',
+            'complaint_area' => 'Recepción',
+            'reason' => 'Trato irrespetuoso y poco humanizado',
+            'quality_attribute' => 'Oportunidad',
+            'is_anonymous' => true,
+            'requester_name' => 'Anónimo',
+            'affected_document' => null,
+            'eps' => null,
+            'service' => 'Hemodiálisis',
+            'registered_by' => $agente->id,
+        ])
+        ->and($pqrs->status)->toBe(PqrsStatus::EnTramite)
+        ->and($pqrs->received_at->format('Y-m-d H:i'))->toBe('2026-12-07 08:30')
+        // El plazo se cuenta desde que se recibió, no desde que se registró.
+        ->and($pqrs->due_at->format('Y-m-d H:i'))->toBe(\App\Support\BusinessDays::add($pqrs->received_at, 15)->format('Y-m-d H:i'));
+
+    // Reclamo de riesgo vital: 24 horas desde que se recibió; el motivo guarda su grupo.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $yopal->id,
+        'channel' => 'radicado_escrito',
+        'received_at' => '2026-12-09 07:00',
+        'classification' => 'reclamo:vital',
+        'claim_reason' => 'Fallas en máquinas de hemodiálisis',
+        'quality_attribute' => 'Seguridad',
+    ]))->assertSessionHasNoErrors();
+
+    $reclamo = $tenant->run(fn () => Pqrs::latest('id')->first());
+    expect($reclamo->only(['type', 'reason_group', 'reason']))
+        ->toBe(['type' => 'reclamo', 'reason_group' => 'Seguridad / Biomédica / Insumos', 'reason' => 'Fallas en máquinas de hemodiálisis'])
+        ->and($reclamo->risk_level)->toBe(RiskLevel::Vital)
+        ->and($reclamo->due_at->format('Y-m-d H:i'))->toBe('2026-12-10 07:00');
+
+    // Una fecha de recibido futura no se acepta, ni un paciente sin documento.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'received_at' => '2026-12-10 08:00',
+        'affected_document' => '',
+    ]))->assertSessionHasErrors(['received_at', 'affected_document']);
+
+    // «No refiere»: no pide el número.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'affected_document_type' => 'NR',
+        'affected_document' => '',
+        'health_regime' => 'no_refiere',
+        'eps' => 'No refiere',
+    ]))->assertSessionHasNoErrors();
+
+    // La ve en el listado de su sede y en su detalle con canal y tipificación.
+    $this->actingAs($agente)->get(portal($tenant, "admin/pqrs/{$pqrs->radicado}"))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pqrs.channel_label', 'Buzón de sugerencias')
+            ->where('pqrs.registered_by', 'Carla')
+            ->where('pqrs.management.complaint_area', 'Recepción')
+            ->where('pqrs.asks_response_date', true));
+});
+
+test('pqrs already answered are registered as finished, only with the real date', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 15:00:00'));
+    [$tenant, $neiva, , $admin] = makeHealthCompany('cierre');
+
+    // Fecha sin acción, o anterior a la de recibido: no.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'classification' => 'felicitacion',
+        'response_at' => '2026-12-08 10:00',
+    ]))->assertSessionHasErrors('action_taken');
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'classification' => 'felicitacion',
+        'received_at' => '2026-12-08 10:00',
+        'action_taken' => 'Se compartió la felicitación con el equipo de enfermería.',
+        'response_at' => '2026-12-07 10:00',
+    ]))->assertSessionHasErrors('response_at');
+
+    // Acción y fecha: queda terminada con esa respuesta.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'classification' => 'felicitacion',
+        'received_at' => '2026-12-08 10:00',
+        'action_taken' => 'Se compartió la felicitación con el equipo de enfermería.',
+        'response_at' => '2026-12-08 16:30',
+        'description' => 'Felicita al equipo de enfermería por la atención.',
+    ]))->assertSessionHasNoErrors();
+
+    $closed = $tenant->run(fn () => Pqrs::latest('id')->first());
+    expect($closed->status)->toBe(PqrsStatus::Cerrada)
+        ->and($closed->responded_at->format('Y-m-d H:i'))->toBe('2026-12-08 16:30')
+        ->and($closed->assigned_to)->toBe($admin->id)
+        ->and($tenant->run(fn () => $closed->activities()->where('type', 'response')->value('body')))
+        ->toBe('Se compartió la felicitación con el equipo de enfermería.');
+
+    // Acción sin fecha: queda como gestión pendiente y sigue abierta.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'action_taken' => 'Se solicitó la copia al archivo clínico.',
+    ]))->assertSessionHasNoErrors();
+
+    $open = $tenant->run(fn () => Pqrs::latest('id')->first());
+    expect($open->status)->toBe(PqrsStatus::EnTramite)
+        ->and($open->responded_at)->toBeNull()
+        ->and($tenant->run(fn () => $open->activities()->where('type', 'note')->value('body')))
+        ->toContain('Se solicitó la copia al archivo clínico.');
+
+    // Al responderla desde el detalle se puede indicar la fecha real.
+    $this->actingAs($admin)->post(portal($tenant, "admin/pqrs/{$open->radicado}/actividades"), [
+        'type' => 'response',
+        'body' => 'Se entregó la copia de la historia clínica en la sede.',
+        'take' => '1',
+        'responded_at' => '2026-12-09 11:15',
+    ])->assertSessionHasNoErrors();
+
+    expect($tenant->run(fn () => Pqrs::find($open->id)->responded_at->format('Y-m-d H:i')))->toBe('2026-12-09 11:15');
+});
+
+test('agents without sedes cannot register pqrs', function () {
+    [$tenant] = makeHealthCompany('sinsede');
+    $agente = $tenant->run(fn () => makeStaff('pedro'));
+
+    $this->actingAs($agente)->get(portal($tenant, 'admin/pqrs/registrar'))->assertForbidden();
+    $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), internalSubmission())->assertForbidden();
+});
+
+/*
+|--------------------------------------------------------------------------
+| Fase 3: semáforo, horas abierta y filtros
+|--------------------------------------------------------------------------
+*/
+
+test('the due soon warning depends on each deadline', function () {
+    $from = \Illuminate\Support\Carbon::parse('2026-12-01 10:00:00');
+
+    // Vital (24 h): amarillo 6 h antes. Petición (15 días hábiles): 3 días antes.
+    expect(\App\Support\Sla::deadlines($from, ['value' => 24, 'unit' => 'hours']))
+        ->toMatchArray([
+            'due_at' => \Carbon\CarbonImmutable::parse('2026-12-02 10:00:00'),
+            'warn_at' => \Carbon\CarbonImmutable::parse('2026-12-02 04:00:00'),
+        ]);
+
+    $peticion = \App\Support\Sla::deadlines($from, ['value' => 15, 'unit' => 'business_days']);
+    expect($peticion['warn_at']->toDateTimeString())->toBe($peticion['due_at']->subDays(3)->toDateTimeString());
+});
+
+test('the list shows the traffic light, hours open and filters by channel, risk and light', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 10:00:00'));
+    [$tenant, $neiva, , $admin] = makeHealthCompany('semaforo');
+
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id, 'type' => 'reclamo', 'risk_level' => 'vital', 'subject' => 'Vital']));
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id, 'subject' => 'Petición']));
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'received_at' => '2026-11-30 08:00',
+        'description' => 'Pide información del horario de diálisis del sábado.',
+    ]))->assertSessionHasNoErrors();
+
+    // 20 horas después: el vital está por vencer; los demás, en plazo.
+    // (La lista va de la más nueva a la más antigua: registrada, petición, vital.)
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-02 06:00:00'));
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pqrs.data.2.subject', 'Vital')
+            ->where('pqrs.data.2.due_state', 'due_soon')
+            ->where('pqrs.data.2.hours_open', 20)
+            ->where('pqrs.data.1.due_state', 'on_time')
+            ->where('pqrs.data.1.hours_open', 20)
+            ->where('pqrs.data.0.hours_open', 46));
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?due=due_soon'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('pqrs.data', 1)
+            ->where('pqrs.data.0.subject', 'Vital')
+            ->where('dueCounts', ['on_time' => 2, 'due_soon' => 1, 'overdue' => 0]));
+
+    // Pasadas las 24 horas, vencida.
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-02 11:00:00'));
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?due=overdue'))
+        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.due_state', 'overdue'));
+
+    // Por canal, por nivel de riesgo y por fecha de recibido.
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?channel=buzon'))
+        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.channel', 'buzon'));
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?type=reclamo&risk=vital'))
+        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.risk_level', 'vital'));
+    $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?from=2026-11-30&to=2026-11-30'))
+        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.channel', 'buzon'));
+
+    // Respondida fuera del plazo: se apaga el semáforo y queda el cumplimiento.
+    $vital = $tenant->run(fn () => Pqrs::where('subject', 'Vital')->value('radicado'));
+    $this->actingAs($admin)->post(portal($tenant, "admin/pqrs/{$vital}/actividades"), [
+        'type' => 'response',
+        'body' => 'Se reprogramó la sesión y se revisó la máquina.',
+        'take' => '1',
+    ])->assertSessionHasNoErrors();
+
+    $this->actingAs($admin)->get(portal($tenant, "admin/pqrs/{$vital}"))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pqrs.due_state', 'done')
+            ->where('pqrs.hours_open', 25)
+            ->where('pqrs.answered_on_time', false));
+});
+
+/*
+|--------------------------------------------------------------------------
+| Fase 4: informe mensual FO-127
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * Valor de una celda de una hoja del FO-127 (texto o número), o null.
+ */
+function fo127Cell(string $xml, string $ref): ?string
+{
+    if (preg_match('/<c r="'.$ref.'"[^>]*?(?:\/>|>(.*?)<\/c>)/s', $xml, $m) !== 1 || ! isset($m[1])) {
+        return null;
+    }
+
+    if (preg_match('/<t[^>]*>(.*?)<\/t>/s', $m[1], $t) === 1) {
+        return html_entity_decode($t[1], ENT_QUOTES | ENT_XML1, 'UTF-8');
+    }
+
+    return preg_match('/<v>(.*?)<\/v>/s', $m[1], $v) === 1 ? $v[1] : null;
+}
+
+test('the monthly report follows the FO-127 format', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('informe');
+    $agente = $tenant->run(fn () => makeStaff('ana', sedes: [$neiva]));
+
+    // Queja del buzón de Neiva, respondida al día siguiente.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'classification' => 'queja',
+        'received_at' => '2026-11-10 08:00',
+        'complaint_area' => 'Recepción',
+        'complaint_reason' => 'Trato irrespetuoso y poco humanizado',
+        'quality_attribute' => 'Oportunidad',
+        'action_taken' => 'Se habló con la recepcionista y se capacitó al equipo en trato humanizado.',
+        'response_at' => '2026-11-11 10:00',
+    ]))->assertSessionHasNoErrors();
+
+    // Reclamo vital de Yopal, abierto y vencido; felicitación anónima del portal (abierta).
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $yopal->id,
+        'channel' => 'radicado_escrito',
+        'classification' => 'reclamo:vital',
+        'received_at' => '2026-11-20 07:00',
+        'claim_reason' => 'Fallas en máquinas de hemodiálisis',
+        'quality_attribute' => 'Seguridad',
+    ]))->assertSessionHasNoErrors();
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $yopal->id, 'type' => 'felicitacion', 'anonymous' => '1', 'requester_email' => '']));
+
+    // Una de octubre no entra en el informe de noviembre.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'received_at' => '2026-10-30 09:00',
+    ]))->assertSessionHasNoErrors();
+
+    $this->actingAs($agente)->get(portal($tenant, 'admin/informes'))->assertForbidden();
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/informes?month=2026-11'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/reports')
+            ->where('summary.total', 3)
+            ->where('summary.classifications.2', ['label' => 'QUEJA', 'value' => 1])
+            ->where('summary.classifications.5', ['label' => 'RECLAMO RIESGO VITAL', 'value' => 1])
+            // Abiertas: el reclamo (vencido) y la felicitación (en plazo, no cuenta en SI/NO).
+            ->where('summary.status', [['label' => 'ABIERTO', 'value' => 2], ['label' => 'CERRADO', 'value' => 1]])
+            ->where('summary.on_time', [['label' => 'SI', 'value' => 1], ['label' => 'NO', 'value' => 1]])
+            ->where('summary.channels.1', ['label' => 'BUZÓN DE SUGERENCIAS', 'value' => 1]));
+
+    // Por sede: solo las de Neiva.
+    $this->actingAs($admin)->get(portal($tenant, "admin/informes?month=2026-11&sede={$neiva->id}"))
+        ->assertInertia(fn (Assert $page) => $page->where('summary.total', 1));
+
+    $response = $this->actingAs($admin)->get(portal($tenant, 'admin/informes/fo-127?month=2026-11'));
+    $response->assertOk()->assertDownload('FO-127_NACIONAL_2026-11.xlsx');
+
+    $path = $response->baseResponse->getFile()->getPathname();
+    $zip = new ZipArchive;
+    $zip->open($path);
+    [$register, $summary, $lists] = [
+        (string) $zip->getFromName('xl/worksheets/sheet1.xml'),
+        (string) $zip->getFromName('xl/worksheets/sheet2.xml'),
+        (string) $zip->getFromName('xl/worksheets/sheet3.xml'),
+    ];
+    // La plantilla conserva sus gráficas.
+    expect($zip->locateName('xl/charts/chart1.xml'))->not->toBeFalse();
+    $zip->close();
+    @unlink($path);
+
+    // Registro consolidado: por sede (Neiva, Yopal) y por fecha de recibido.
+    expect([fo127Cell($register, 'A8'), fo127Cell($register, 'B8'), fo127Cell($register, 'C8'), fo127Cell($register, 'P8'), fo127Cell($register, 'S8'), fo127Cell($register, 'V8'), fo127Cell($register, 'W8'), fo127Cell($register, 'X8'), fo127Cell($register, 'Y8')])
+        ->toBe(['1', 'NEIVA', 'María Arrieta', 'BUZÓN DE SUGERENCIAS', 'QUEJA', 'OPORTUNIDAD', 'CERRADO', '1', 'SI'])
+        ->and(fo127Cell($register, 'T8'))->toBe('Se habló con la recepcionista y se capacitó al equipo en trato humanizado.')
+        // 10/11/2026 como fecha de Excel.
+        ->and(fo127Cell($register, 'Q8'))->toBe('46336')
+        ->and([fo127Cell($register, 'B9'), fo127Cell($register, 'S9'), fo127Cell($register, 'W9'), fo127Cell($register, 'Y9')])
+        ->toBe(['YOPAL', 'RECLAMO RIESGO VITAL', 'ABIERTO', 'NO'])
+        ->and([fo127Cell($register, 'B10'), fo127Cell($register, 'C10'), fo127Cell($register, 'P10'), fo127Cell($register, 'S10')])
+        ->toBe(['YOPAL', 'ANÓNIMO', 'PÁGINA WEB', 'FELICITACIÓN'])
+        ->and(fo127Cell($register, 'B11'))->toBeNull()
+        // Las fórmulas de la plantilla siguen ahí.
+        ->and($register)->toContain('COUNTIF($Y$8:$Y$164,"SI")');
+
+    // «Informe por sede»: la primera sede, con las fechas del mes.
+    expect([fo127Cell($summary, 'B7'), fo127Cell($summary, 'F7'), fo127Cell($summary, 'I7')])->toBe(['NEIVA', '46327', '46356'])
+        // Listas de la empresa para los desplegables.
+        ->and([fo127Cell($lists, 'F2'), fo127Cell($lists, 'F3'), fo127Cell($lists, 'G2')])->toBe(['NEIVA', 'YOPAL', 'HEMODIÁLISIS']);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Encuesta de satisfacción
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * @return array<string, mixed>
+ */
+function surveyAnswers(array $answers = [], array $overrides = []): array
+{
+    return array_merge([
+        'eps' => 'Nueva EPS',
+        'program' => 'Hemodiálisis',
+        'answers' => array_merge([
+            'experience' => 5,
+            'recommend' => 10,
+            'rights' => true,
+            'humanization' => 5,
+            'humanization_program' => 4,
+            'pharmacy' => 4,
+            'observations' => 'Muy buena atención de las enfermeras.',
+        ], $answers),
+    ], $overrides);
+}
+
+test('patients answer the satisfaction survey without signing in', function () {
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 09:30:00'));
+    [$tenant, $neiva, $yopal] = makeHealthCompany('encuesta');
+
+    // El enlace de la sede deja la sede ya elegida.
+    $this->get(portal($tenant, 'encuesta?sede=NEIVA'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/portal/survey')
+            ->where('initialSede', $neiva->id)
+            ->where('sedeParam', 'NEIVA')
+            ->has('survey.questions', 7)
+            ->where('survey.questions.0.key', 'experience')
+            ->where('survey.programs', ['Hemodiálisis', 'Consulta externa'])
+            ->has('survey.sedes', 2));
+    $this->get(portal($tenant, 'encuesta?sede=no-existe'))
+        ->assertInertia(fn (Assert $page) => $page->where('initialSede', null));
+
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['pharmacy' => 'na'], ['sede_id' => $neiva->id, 'sede_param' => 'neiva']))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(portal($tenant, 'encuesta/gracias'));
+
+    $this->get(portal($tenant, 'encuesta/gracias'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/portal/survey-thanks')
+            ->where('sedeParam', 'neiva'));
+    // Sin acabar de responder, «gracias» vuelve a la encuesta.
+    $this->get(portal($tenant, 'encuesta/gracias'))->assertRedirect(portal($tenant, 'encuesta'));
+
+    $saved = $tenant->run(fn () => \App\Models\SurveyResponse::sole());
+    expect($saved->sede_id)->toBe($neiva->id)
+        ->and($saved->eps)->toBe('Nueva EPS')
+        ->and($saved->experience)->toBe(5)
+        ->and($saved->recommend)->toBe(10)
+        ->and($saved->rights)->toBeTrue()
+        ->and($saved->pharmacy)->toBeNull()
+        ->and($saved->pharmacy_na)->toBeTrue()
+        ->and($saved->observations)->toBe('Muy buena atención de las enfermeras.')
+        // Marca temporal del envío.
+        ->and($saved->created_at->format('Y-m-d H:i'))->toBe('2026-12-10 09:30')
+        ->and($saved->ip_hash)->not->toBeNull();
+
+    // Sede, EPS, programa y las preguntas obligatorias se validan.
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['experience' => null, 'recommend' => 11], ['eps' => 'EPS inventada', 'program' => '']))
+        ->assertSessionHasErrors(['sede_id', 'eps', 'program', 'answers.experience', 'answers.recommend']);
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['experience' => 'na'], ['sede_id' => $yopal->id]))
+        ->assertSessionHasErrors('answers.experience');
+    // La observación es opcional.
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['observations' => null], ['sede_id' => $yopal->id]))
+        ->assertSessionHasNoErrors();
+
+    // Campo trampa para robots.
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers([], ['sede_id' => $yopal->id, 'website' => 'spam']))
+        ->assertSessionHasErrors('answers');
+
+    expect($tenant->run(fn () => \App\Models\SurveyResponse::count()))->toBe(2);
+});
+
+test('the company admin edits the survey questions and gets a link per sede', function () {
+    [$tenant, $neiva, , $admin] = makeHealthCompany('preguntas');
+    $tenant->run(fn () => $neiva->update(['code' => 'NV']));
+    $agente = $tenant->run(fn () => makeStaff('ana', sedes: [$neiva]));
+
+    $this->actingAs($agente)->get(portal($tenant, 'admin/encuestas'))->assertForbidden();
+    $this->actingAs($agente)->get(portal($tenant, 'admin/encuestas/preguntas'))->assertForbidden();
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/encuestas/preguntas'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/surveys/settings')
+            ->has('survey.questions', 7)
+            ->where('links.0.url', portal($tenant, 'encuesta'))
+            // Con código, el enlace usa el código; sin código, el nombre.
+            ->where('links.1.url', portal($tenant, 'encuesta?sede=nv'))
+            ->where('links.2.url', portal($tenant, 'encuesta?sede=yopal')));
+
+    $questions = $tenant->run(fn () => $tenant->fresh()->resolvedSurvey()['questions']);
+    $questions = array_map(fn (array $q) => match ($q['key']) {
+        'experience' => [...$q, 'label' => '¿Cómo le pareció la atención en la unidad?'],
+        'humanization_program' => [...$q, 'enabled' => false],
+        'pharmacy' => [...$q, 'required' => false],
+        default => $q,
+    }, $questions);
+    $questions[] = ['key' => 'q_turno001', 'type' => 'choice', 'label' => '¿En qué turno se dializa?', 'help' => '', 'required' => true, 'enabled' => true, 'allow_na' => false, 'options' => ['Mañana', 'Tarde', '', 'Noche']];
+
+    // Una pregunta propia de lista necesita opciones; las base no se borran.
+    $this->actingAs($admin)->put(portal($tenant, 'admin/encuestas/preguntas'), [
+        'enabled' => true, 'title' => '', 'intro' => '', 'thanks' => '',
+        'questions' => [...$questions, ['key' => 'q_vacia001', 'type' => 'choice', 'label' => 'Sin opciones', 'options' => ['Una']]],
+    ])->assertSessionHasErrors('questions.8.options');
+
+    $this->actingAs($admin)->put(portal($tenant, 'admin/encuestas/preguntas'), [
+        'enabled' => true, 'title' => 'Encuesta Nefrouros', 'intro' => '', 'thanks' => '',
+        'questions' => array_values(array_filter($questions, fn ($q) => $q['key'] !== 'rights')),
+    ])->assertSessionHasNoErrors();
+
+    $survey = $tenant->fresh()->resolvedSurvey();
+    $byKey = collect($survey['questions'])->keyBy('key');
+    expect($survey['title'])->toBe('Encuesta Nefrouros')
+        ->and($byKey['experience']['label'])->toBe('¿Cómo le pareció la atención en la unidad?')
+        ->and($byKey['humanization_program']['enabled'])->toBeFalse()
+        ->and($byKey['pharmacy']['required'])->toBeFalse()
+        // La pregunta base que no llegó sigue ahí.
+        ->and($byKey->has('rights'))->toBeTrue()
+        ->and($byKey['q_turno001']['options'])->toBe(['Mañana', 'Tarde', 'Noche']);
+    // El texto por defecto se guarda vacío (sigue el idioma del portal).
+    expect(collect($tenant->fresh()->surveySettings()['questions'])->firstWhere('key', 'recommend')['label'])->toBe('');
+
+    // El formulario público ya no muestra la oculta y pide la propia.
+    $this->app['auth']->forgetGuards();
+    $this->get(portal($tenant, 'encuesta'))
+        ->assertInertia(fn (Assert $page) => $page->has('survey.questions', 7)
+            ->where('survey.questions.5.key', 'q_turno001'));
+
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['pharmacy' => null], ['sede_id' => $neiva->id]))
+        ->assertSessionHasErrors('answers.q_turno001');
+    $this->post(portal($tenant, 'encuesta'), surveyAnswers(['pharmacy' => null, 'q_turno001' => 'Tarde'], ['sede_id' => $neiva->id]))
+        ->assertSessionHasNoErrors();
+
+    $saved = $tenant->run(fn () => \App\Models\SurveyResponse::sole());
+    expect($saved->answers)->toBe(['q_turno001' => 'Tarde'])
+        ->and($saved->humanization_program)->toBeNull()
+        ->and($saved->pharmacy)->toBeNull()
+        ->and($saved->pharmacy_na)->toBeFalse();
+
+    // Apagada, el enlace deja de funcionar.
+    $this->actingAs($admin)->put(portal($tenant, 'admin/encuestas/preguntas'), [
+        'enabled' => false, 'title' => '', 'intro' => '', 'thanks' => '', 'questions' => $questions,
+    ])->assertSessionHasNoErrors();
+    $this->app['auth']->forgetGuards();
+    $this->get(portal($tenant, 'encuesta'))->assertNotFound();
+});
+
+test('the survey dashboard shows satisfaction, nps and the sede ranking', function () {
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 12:00:00'));
+    [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('tablero');
+
+    $tenant->run(function () use ($neiva, $yopal) {
+        $make = fn (array $data, string $at = '2026-12-05 10:00') => \App\Models\SurveyResponse::forceCreate([
+            'eps' => 'Nueva EPS', 'program' => 'Hemodiálisis', 'rights' => true, 'humanization' => 5, 'humanization_program' => 4,
+            ...$data, 'created_at' => $at, 'updated_at' => $at,
+        ]);
+
+        // Neiva: 2 de 2 satisfechos. Yopal: 1 de 3.
+        $make(['sede_id' => $neiva->id, 'experience' => 5, 'recommend' => 10, 'pharmacy' => 5, 'observations' => 'Excelente']);
+        $make(['sede_id' => $neiva->id, 'experience' => 4, 'recommend' => 9, 'pharmacy_na' => true]);
+        $make(['sede_id' => $yopal->id, 'experience' => 4, 'recommend' => 8, 'pharmacy' => 3, 'rights' => false]);
+        $make(['sede_id' => $yopal->id, 'experience' => 2, 'recommend' => 3, 'pharmacy' => 1, 'eps' => 'Sanitas', 'observations' => 'Demora en la atención']);
+        $make(['sede_id' => $yopal->id, 'experience' => 1, 'recommend' => 0, 'pharmacy' => 2, 'program' => 'Consulta externa']);
+        // Fuera del periodo.
+        $make(['sede_id' => $neiva->id, 'experience' => 1, 'recommend' => 0], '2026-09-01 10:00');
+    });
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin/encuestas?from=2026-12-01&to=2026-12-10'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/surveys/index')
+            ->where('kpis.total', 5)
+            // 3 de 5 con Muy buena o Buena.
+            ->where('kpis.satisfaction', 60.0)
+            // Promotores 2 (40 %) − detractores 2 (40 %).
+            ->where('kpis.nps', 0)
+            ->where('kpis.rights', 80.0)
+            // (5 + 3 + 1 + 2) / 4: «No aplica» no cuenta.
+            ->where('kpis.pharmacy', 2.75)
+            ->where('kpis.humanization', 5.0)
+            ->where('distribution.0', ['value' => 5, 'count' => 1])
+            ->where('ranking.0.name', 'Neiva')
+            ->where('ranking.0.satisfaction', 100.0)
+            ->where('ranking.1.name', 'Yopal')
+            ->where('ranking.1.satisfaction', 33.3)
+            ->where('observations.0.text', 'Demora en la atención')
+            ->has('observations', 2)
+            ->where('options.eps', ['Nueva EPS', 'Sanitas']));
+
+    $this->actingAs($admin)->get(portal($tenant, "admin/encuestas?from=2026-12-01&to=2026-12-10&sede={$yopal->id}&program=Hemodi%C3%A1lisis"))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('kpis.total', 2)
+            ->where('kpis.satisfaction', 50.0)
+            // El ranking no se filtra por sede.
+            ->has('ranking', 2));
+
+    $response = $this->actingAs($admin)->get(portal($tenant, 'admin/encuestas/exportar?from=2026-12-01&to=2026-12-10'));
+    $response->assertOk()->assertDownload('Encuestas_2026-12-01_2026-12-10.xlsx');
+
+    $reader = new Reader;
+    $reader->open($response->baseResponse->getFile()->getPathname());
+    $rows = [];
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $row) {
+            $rows[] = $row->toArray();
+        }
+    }
+    $reader->close();
+    @unlink($response->baseResponse->getFile()->getPathname());
+
+    expect($rows)->toHaveCount(6)
+        ->and($rows[0][1])->toBe('Sede')
+        ->and(collect($rows)->contains(fn ($r) => in_array('No aplica', $r, true)))->toBeTrue();
+});
+
+test('the super admin edits a company survey from the central panel', function () {
+    [$tenant] = makeHealthCompany('central-encuesta');
+    $superAdmin = User::factory()->create();
+    tenancy()->end();
+
+    $this->actingAs($superAdmin)->get(route('tenants.edit', $tenant))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('survey.survey.questions', 7)
+            ->where('survey.links.1.url', fn (string $url) => str_ends_with($url, '/encuesta?sede=neiva')));
+
+    $questions = $tenant->resolvedSurvey()['questions'];
+    $this->actingAs($superAdmin)->put(route('tenants.survey.update', $tenant), [
+        'enabled' => true, 'title' => 'Encuesta central', 'intro' => '', 'thanks' => '¡Gracias!',
+        'questions' => $questions,
+    ])->assertSessionHasNoErrors();
+
+    expect($tenant->fresh()->resolvedSurvey()['title'])->toBe('Encuesta central')
+        ->and($tenant->fresh()->resolvedSurvey()['thanks'])->toBe('¡Gracias!');
 });

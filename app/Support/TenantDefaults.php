@@ -23,6 +23,8 @@ class TenantDefaults
         'merriweather' => ['label' => 'Merriweather (serif)', 'family' => "'Merriweather'", 'bunny' => 'merriweather:400,700'],
     ];
 
+    public const RADICADO_FORMATS = ['company', 'sede'];
+
     public const FIELD_TYPES = ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'radio', 'checkbox'];
 
     /**
@@ -64,8 +66,10 @@ class TenantDefaults
                 'key' => $type->value,
                 'label' => __("portal.types.{$type->value}.label", [], $locale),
                 'description' => __("portal.types.{$type->value}.description", [], $locale),
-                'enabled' => $type !== PqrsType::Denuncia,
+                'enabled' => $type->enabledByDefault(),
+                // Plazo: cantidad (sla_days) y unidad (ver App\Support\Sla).
                 'sla_days' => $type->defaultSlaDays(),
+                'sla_unit' => Sla::BUSINESS_DAYS,
             ], PqrsType::cases()),
             'fields' => [],
             'require_document' => true,
@@ -74,6 +78,13 @@ class TenantDefaults
             'max_attachments' => 3,
             // Reclamos en salud: el ciudadano elige el nivel de riesgo (Supersalud).
             'risk_levels' => false,
+            // Plazo de cada nivel de riesgo (vital 24 h, priorizado 48 h, simple 72 h).
+            'risk_sla' => Sla::defaultRiskSla(),
+            // Número de radicado: «company» = PREFIJO-AÑO-00001;
+            // «sede» = PREFIJO-CÓDIGO_SEDE-AÑO-0001 (si la sede tiene código).
+            'radicado_format' => 'company',
+            // Listas para la gestión (áreas, motivos, atributos de calidad, EPS).
+            'catalogs' => Catalogs::empty(),
             // Empresas de salud: paciente afectado, EPS, régimen, fecha de
             // atención y el aviso de la Superintendencia Nacional de Salud.
             'health_data' => true,
@@ -99,9 +110,28 @@ class TenantDefaults
 
         $savedTypes = collect($schema['types'] ?? [])->keyBy('key');
         $schema['types'] = collect($defaults['types'])
-            ->map(fn (array $type) => array_merge($type, $savedTypes->get($type['key'], [])))
+            ->map(function (array $type) use ($savedTypes) {
+                $type = array_merge($type, $savedTypes->get($type['key'], []));
+                $sla = Sla::normalize($type['sla_days'] ?? null, $type['sla_unit'] ?? null);
+
+                return [...$type, 'sla_days' => $sla['value'], 'sla_unit' => $sla['unit']];
+            })
             ->values()
             ->all();
+
+        $schema['risk_sla'] = collect(Sla::defaultRiskSla())
+            ->map(function (array $default, string $level) use ($schema) {
+                $saved = $schema['risk_sla'][$level] ?? [];
+
+                return Sla::normalize($saved['value'] ?? $default['value'], $saved['unit'] ?? $default['unit']);
+            })
+            ->all();
+
+        $schema['radicado_format'] = in_array($schema['radicado_format'] ?? null, self::RADICADO_FORMATS, true)
+            ? $schema['radicado_format']
+            : 'company';
+
+        $schema['catalogs'] = Catalogs::normalize(is_array($schema['catalogs'] ?? null) ? $schema['catalogs'] : null);
 
         return $schema;
     }

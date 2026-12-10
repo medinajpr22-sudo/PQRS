@@ -11,6 +11,10 @@ return [
             'label' => 'Solicitação',
             'description' => 'Pedido pelo qual uma pessoa, por interesse geral ou particular, solicita a intervenção da entidade para resolver uma situação, prestar um serviço, obter informações ou cópias de documentos, entre outros.',
         ],
+        'derecho_peticion' => [
+            'label' => 'Direito de petição',
+            'description' => 'Solicitação formal que invoca o direito constitucional de petição e deve ser respondida no prazo legal.',
+        ],
         'queja' => [
             'label' => 'Queixa',
             'description' => 'Manifestação de insatisfação com a conduta de um funcionário da entidade.',
@@ -30,6 +34,10 @@ return [
         'denuncia' => [
             'label' => 'Denúncia',
             'description' => 'Relato de condutas irregulares ou possíveis atos de corrupção.',
+        ],
+        'tutela' => [
+            'label' => 'Tutela (ação constitucional)',
+            'description' => 'Ação de proteção de um direito fundamental notificada à entidade por um juiz.',
         ],
     ],
 

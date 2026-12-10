@@ -42,7 +42,12 @@ import {
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { formatDate, formatDateTime, formatFileSize } from '@/lib/format';
+import {
+    formatDate,
+    formatDateTime,
+    formatFileSize,
+    formatHours,
+} from '@/lib/format';
 import { responseTemplates, suggestedTemplate } from '@/lib/response-templates';
 import type { ResponseTemplate } from '@/lib/response-templates';
 import { describeLimits, pickFiles } from '@/lib/upload-limits';
@@ -61,6 +66,19 @@ import type {
 type Props = {
     pqrs: PqrsListItem & {
         channel: string;
+        channel_label: string | null;
+        /** Cuándo se recibió (el plazo se cuenta desde aquí). */
+        received_at: string;
+        /** Quién la registró desde el panel (nulo si llegó por el portal). */
+        registered_by: string | null;
+        management: {
+            complaint_area?: string;
+            reason_group?: string;
+            reason?: string;
+            quality_attribute?: string;
+        } | null;
+        /** Al responder se pide la fecha real de respuesta al usuario. */
+        asks_response_date: boolean;
         requester_document_type: string | null;
         requester_document_type_label: string | null;
         requester_document: string | null;
@@ -87,7 +105,8 @@ type Props = {
         }[];
         responded_at: string | null;
         closed_at: string | null;
-        sla_days: number | null;
+        /** «24 horas», «15 días hábiles»… */
+        sla_label: string | null;
         attachments: AttachmentItem[];
         activities: PqrsActivityItem[];
     };
@@ -682,6 +701,36 @@ export default function PqrsShow({
                                                 </div>
                                             )}
                                             <InputError message={errors.body} />
+                                            {mode === 'response' &&
+                                                pqrs.asks_response_date && (
+                                                    <div className="grid gap-1.5 sm:max-w-xs">
+                                                        <label
+                                                            htmlFor="responded-at"
+                                                            className="text-sm font-medium"
+                                                        >
+                                                            Fecha y hora real de
+                                                            respuesta al usuario
+                                                        </label>
+                                                        <input
+                                                            id="responded-at"
+                                                            type="datetime-local"
+                                                            name="responded_at"
+                                                            className="h-9 rounded-md border bg-transparent px-3 text-sm"
+                                                        />
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Llegó por otro medio
+                                                            o sin correo: indica
+                                                            cuándo se le
+                                                            respondió. Vacía =
+                                                            ahora.
+                                                        </p>
+                                                        <InputError
+                                                            message={
+                                                                errors.responded_at
+                                                            }
+                                                        />
+                                                    </div>
+                                                )}
                                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                                 <div className="space-y-1">
                                                     <input
@@ -844,6 +893,15 @@ export default function PqrsShow({
                                                                 a.created_at,
                                                             )}
                                                         </span>
+                                                        {a.responded_at && (
+                                                            <span className="ml-2 text-xs text-muted-foreground">
+                                                                · respondida al
+                                                                usuario el{' '}
+                                                                {formatDateTime(
+                                                                    a.responded_at,
+                                                                )}
+                                                            </span>
+                                                        )}
                                                     </p>
                                                     {a.body && (
                                                         <p
@@ -1025,6 +1083,47 @@ export default function PqrsShow({
 
                         {pqrs.health && <HealthCard health={pqrs.health} />}
 
+                        {pqrs.management && (
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>Tipificación</CardTitle>
+                                </CardHeader>
+                                <CardContent>
+                                    <dl className="grid gap-3 text-sm">
+                                        {pqrs.management.complaint_area && (
+                                            <Row
+                                                label="Área"
+                                                value={
+                                                    pqrs.management
+                                                        .complaint_area
+                                                }
+                                            />
+                                        )}
+                                        {pqrs.management.reason && (
+                                            <Row
+                                                label="Motivo"
+                                                value={
+                                                    pqrs.management
+                                                        .reason_group
+                                                        ? `${pqrs.management.reason_group} · ${pqrs.management.reason}`
+                                                        : pqrs.management.reason
+                                                }
+                                            />
+                                        )}
+                                        {pqrs.management.quality_attribute && (
+                                            <Row
+                                                label="Atributo de la calidad"
+                                                value={
+                                                    pqrs.management
+                                                        .quality_attribute
+                                                }
+                                            />
+                                        )}
+                                    </dl>
+                                </CardContent>
+                            </Card>
+                        )}
+
                         <Card>
                             <CardHeader>
                                 <CardTitle>Plazos</CardTitle>
@@ -1032,8 +1131,14 @@ export default function PqrsShow({
                             <CardContent>
                                 <dl className="grid gap-3 text-sm">
                                     <Row
-                                        label="Radicada"
-                                        value={formatDateTime(pqrs.created_at)}
+                                        label={
+                                            pqrs.channel === 'web'
+                                                ? 'Radicada'
+                                                : 'Recibida'
+                                        }
+                                        value={formatDateTime(
+                                            pqrs.received_at,
+                                        )}
                                     />
                                     <div className="flex justify-between gap-4">
                                         <dt className="text-muted-foreground">
@@ -1047,12 +1152,33 @@ export default function PqrsShow({
                                             />
                                         </dd>
                                     </div>
-                                    {pqrs.sla_days && (
+                                    {pqrs.sla_label && (
                                         <Row
                                             label="Plazo"
-                                            value={`${pqrs.sla_days} días hábiles`}
+                                            value={pqrs.sla_label}
                                         />
                                     )}
+                                    {pqrs.hours_open !== undefined && (
+                                        <Row
+                                            label={
+                                                isOpen
+                                                    ? 'Abierta hace'
+                                                    : 'Tiempo de respuesta'
+                                            }
+                                            value={formatHours(pqrs.hours_open)}
+                                        />
+                                    )}
+                                    {pqrs.answered_on_time !== undefined &&
+                                        pqrs.answered_on_time !== null && (
+                                            <Row
+                                                label="Cumplimiento"
+                                                value={
+                                                    pqrs.answered_on_time
+                                                        ? 'Respondida en el plazo'
+                                                        : 'Respondida fuera del plazo'
+                                                }
+                                            />
+                                        )}
                                     <Row
                                         label="Respondida"
                                         value={
@@ -1070,11 +1196,15 @@ export default function PqrsShow({
                                     <Row
                                         label="Canal"
                                         value={
-                                            pqrs.channel === 'web'
-                                                ? 'Portal web'
-                                                : pqrs.channel
+                                            pqrs.channel_label ?? pqrs.channel
                                         }
                                     />
+                                    {pqrs.registered_by && (
+                                        <Row
+                                            label="Registrada por"
+                                            value={`${pqrs.registered_by} · ${formatDateTime(pqrs.created_at)}`}
+                                        />
+                                    )}
                                 </dl>
                             </CardContent>
                         </Card>

@@ -78,6 +78,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-branding', fn (User $user) => $user->isAdmin());
         // Descargar PQRSF en Excel: trae datos personales y de salud de todas las sedes.
         Gate::define('export-pqrs', fn (User $user) => $user->isAdmin());
+        // Encuesta de satisfacción: preguntas, QR por sede y tablero.
+        Gate::define('manage-surveys', fn (User $user) => $user->isAdmin());
 
         // Un agente solo ve las PQRSF de sus sedes.
         Gate::policy(Pqrs::class, PqrsPolicy::class);
@@ -96,6 +98,15 @@ class AppServiceProvider extends ServiceProvider
                 ->response(TooManyAttempts::backTo('form', 'envíos')),
             Limit::perHour(30)->by('pqrs-submit-hour|'.tenant('id').'|'.$request->ip())
                 ->response(TooManyAttempts::backTo('form', 'envíos')),
+        ]);
+
+        // Encuesta: varias personas pueden responder desde el mismo equipo
+        // (un kiosco o una tableta en la sala de espera).
+        RateLimiter::for('survey-submit', fn (Request $request) => [
+            Limit::perMinute(20)->by('survey-submit-minute|'.tenant('id').'|'.$request->ip())
+                ->response(TooManyAttempts::backTo('answers', 'envíos')),
+            Limit::perHour(300)->by('survey-submit-hour|'.tenant('id').'|'.$request->ip())
+                ->response(TooManyAttempts::backTo('answers', 'envíos')),
         ]);
 
         RateLimiter::for('pqrs-captcha', fn (Request $request) => Limit::perMinute(20)

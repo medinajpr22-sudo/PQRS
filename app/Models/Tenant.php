@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\PqrsStatus;
 use App\Enums\UserRole;
 use App\Support\Locales;
+use App\Support\SurveyDefaults;
 use App\Support\TenantDefaults;
 use Illuminate\Support\Carbon;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
@@ -26,6 +27,7 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
  * @property string|null $locale Idioma del portal (ver App\Support\Locales); se guarda en «data»
  * @property array<string, mixed>|null $theme
  * @property array<string, mixed>|null $form_schema
+ * @property array<string, mixed>|null $survey Encuesta de satisfacción (ver SurveyDefaults)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -194,6 +196,34 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     public function resolvedFormSchema(): array
     {
         return TenantDefaults::mergeFormSchema($this->form_schema, $this->portalLocale());
+    }
+
+    /**
+     * Encuesta de satisfacción guardada, completa (preguntas base incluidas).
+     * Los textos vacíos siguen vacíos: ver resolvedSurvey().
+     *
+     * @return array<string, mixed>
+     */
+    public function surveySettings(): array
+    {
+        // Atributo virtual (columna data); se lee crudo, como «locale».
+        $saved = $this->getAttributes()['survey'] ?? null;
+
+        if (is_string($saved)) {
+            $saved = json_decode($saved, true);
+        }
+
+        return SurveyDefaults::merge(is_array($saved) ? $saved : null);
+    }
+
+    /**
+     * Encuesta lista para mostrar en el idioma del portal.
+     *
+     * @return array<string, mixed>
+     */
+    public function resolvedSurvey(): array
+    {
+        return SurveyDefaults::resolve($this->surveySettings(), $this->portalLocale());
     }
 
     /**

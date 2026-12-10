@@ -9,6 +9,7 @@ use App\Http\Controllers\Central\TenantController;
 use App\Http\Controllers\Central\TenantFormController;
 use App\Http\Controllers\Central\TenantSedeController;
 use App\Http\Controllers\Central\TenantStatusController;
+use App\Http\Controllers\Central\TenantSurveyController;
 use App\Http\Controllers\Central\TenantThemeController;
 use App\Http\Controllers\Central\TenantUserController;
 use Illuminate\Auth\Middleware\RequirePassword;
@@ -53,6 +54,7 @@ Route::middleware('central')->group(function () {
 
             Route::post('empresas/{tenant}/diseno', [TenantThemeController::class, 'update'])->name('tenants.theme.update');
             Route::put('empresas/{tenant}/formulario', [TenantFormController::class, 'update'])->name('tenants.form.update');
+            Route::put('empresas/{tenant}/encuesta', [TenantSurveyController::class, 'update'])->name('tenants.survey.update');
             Route::patch('empresas/{tenant}/estado', [TenantStatusController::class, 'update'])->name('tenants.status.update');
             Route::put('empresas/{tenant}/administradores/{admin}', [TenantAdminController::class, 'update'])
                 ->whereNumber('admin')

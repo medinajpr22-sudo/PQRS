@@ -50,7 +50,8 @@ class DashboardController extends Controller
                 'open' => $visible()->open()->count(),
                 'overdue' => $visible()->overdue()->count(),
                 // Vencen de aquí al final del tercer día (los plazos vencen a las 23:59).
-                'due_soon' => $visible()->open()->whereBetween('due_at', [now(), now()->addDays(3)->endOfDay()])->count(),
+                // «Por vencer» depende del plazo de cada una (ver Sla::warnAt).
+                'due_soon' => $visible()->whereDueState(Pqrs::DUE_SOON)->count(),
                 'this_month' => $visible()->where('created_at', '>=', now()->startOfMonth())->count(),
                 'on_time_rate' => $respondedCount > 0 ? round($onTime / $respondedCount * 100) : null,
                 'avg_response_days' => $avgSeconds !== null ? round($avgSeconds / 86400, 1) : null,

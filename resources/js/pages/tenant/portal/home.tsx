@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { Reveal } from '@/components/portal/reveal';
 import { SaludHome } from '@/components/portal/salud-home';
-import { useT } from '@/i18n';
+import { slaText, useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type { PqrsTypeConfig, RiskLevelOption } from '@/types';
 
@@ -97,9 +97,11 @@ export default function PortalHome({
                                     <p className="mt-4 text-xs font-medium text-zinc-600">
                                         {t('common.answer_within')}{' '}
                                         <span className="text-(--brand)">
-                                            {t('common.business_days', {
-                                                days: type.sla_days,
-                                            })}
+                                            {slaText(
+                                                t,
+                                                type.sla_days,
+                                                type.sla_unit,
+                                            )}
                                         </span>
                                     </p>
                                 </Link>

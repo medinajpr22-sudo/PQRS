@@ -18,6 +18,9 @@ export function filtersToQuery(
         'assigned',
         'from',
         'to',
+        'channel',
+        'risk',
+        'due',
     ] as const) {
         const value = filters[key];
 

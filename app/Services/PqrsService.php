@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
 use App\Enums\PqrsType;
 use App\Events\PqrsArrivedAtSede;
@@ -13,9 +14,11 @@ use App\Models\User;
 use App\Notifications\PqrsAssignedNotification;
 use App\Notifications\PqrsReceivedNotification;
 use App\Notifications\PqrsRespondedNotification;
-use App\Support\BusinessDays;
+use App\Support\Sla;
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -45,7 +48,10 @@ class PqrsService
     public function submit(Tenant $tenant, array $data, array $files = [], ?string $ip = null): Pqrs
     {
         $schema = $tenant->resolvedFormSchema();
-        $type = collect($schema['types'])->firstWhere('key', $data['type']);
+        // Solo los reclamos llevan nivel de riesgo.
+        $risk = $data['type'] === PqrsType::Reclamo->value && ! empty($schema['risk_levels'])
+            ? ($data['risk_level'] ?? null)
+            : null;
 
         $extra = collect($schema['fields'])->map(fn (array $field) => [
             'key' => $field['key'],
@@ -58,19 +64,17 @@ class PqrsService
         $email = filled($data['requester_email'] ?? null) ? Str::lower($data['requester_email']) : null;
 
         /** @var Pqrs $pqrs */
-        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $data, $type, $extra, $ip, $files, $anonymous, $email) {
+        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $data, $risk, $extra, $ip, $files, $anonymous, $email) {
             $pqrs = Pqrs::create([
-                'radicado' => $this->nextRadicado($tenant),
+                'radicado' => $this->nextRadicado($tenant, isset($data['sede_id']) ? (int) $data['sede_id'] : null, $schema),
                 'type' => $data['type'],
                 'sede_id' => $data['sede_id'] ?? null,
-                // Solo los reclamos llevan nivel de riesgo.
-                'risk_level' => $data['type'] === PqrsType::Reclamo->value && ! empty($schema['risk_levels'])
-                    ? ($data['risk_level'] ?? null)
-                    : null,
+                'risk_level' => $risk,
                 // Flujo automático: entra directo «En trámite» y al enviar la
                 // respuesta queda «Terminada» (ver addActivity()).
                 'status' => PqrsStatus::EnTramite,
-                'channel' => 'web',
+                'channel' => PqrsChannel::Web->value,
+                'received_at' => now(),
                 'is_anonymous' => $anonymous,
                 // Sin correo no hay cómo consultarla: se le da un código.
                 'tracking_code' => $email === null ? Str::upper(Str::random(10)) : null,
@@ -96,7 +100,8 @@ class PqrsService
                 'subject' => $data['subject'],
                 'description' => $data['description'],
                 'extra_fields' => $extra,
-                'due_at' => BusinessDays::add(now(), (int) ($type['sla_days'] ?? 15)),
+                // Plazo del tipo (o del nivel de riesgo, en los reclamos de salud).
+                ...Sla::deadlines(now(), Sla::for($schema, $data['type'], $risk)),
                 'ip_address' => $ip,
             ]);
 
@@ -122,6 +127,134 @@ class PqrsService
 
         // Avisa al equipo de la sede (ver NotifySedeAgents).
         PqrsArrivedAtSede::dispatch($pqrs, $tenant);
+
+        return $pqrs;
+    }
+
+    /**
+     * Registra una PQRSF que llegó por otro medio (buzón, correo, radicado
+     * escrito) desde el panel. El plazo se cuenta desde que se recibió.
+     *
+     * Si ya trae la acción tomada y la fecha real de respuesta (p. ej. una
+     * felicitación ya contestada), queda «Terminada» con esa respuesta. Si
+     * trae la acción pero no la fecha, la acción queda como nota interna y la
+     * solicitud sigue abierta: sin fecha de respuesta no se cierra.
+     *
+     * @param  array<string, mixed>  $data  Validado con PqrsRegistrationRules
+     * @param  list<UploadedFile>  $files
+     */
+    public function register(Tenant $tenant, User $by, array $data, array $files = []): Pqrs
+    {
+        $schema = $tenant->resolvedFormSchema();
+        $type = $data['type'];
+        $risk = $type === PqrsType::Reclamo->value && ! empty($schema['risk_levels']) ? ($data['risk_level'] ?? null) : null;
+        $channel = PqrsChannel::from($data['channel']);
+        $receivedAt = Carbon::parse($data['received_at']);
+        $anonymous = ! empty($data['anonymous']);
+        $email = filled($data['requester_email'] ?? null) ? Str::lower($data['requester_email']) : null;
+        $action = filled($data['action_taken'] ?? null) ? trim($data['action_taken']) : null;
+        $respondedAt = $action !== null && filled($data['response_at'] ?? null) ? Carbon::parse($data['response_at']) : null;
+
+        // Motivo: de la lista de quejas o de la de reclamos (con su grupo).
+        $reason = match ($type) {
+            PqrsType::Queja->value => $data['complaint_reason'] ?? null,
+            PqrsType::Reclamo->value => $data['claim_reason'] ?? null,
+            default => null,
+        };
+        $reasonGroup = $type === PqrsType::Reclamo->value && $reason !== null
+            ? collect($schema['catalogs']['claim_reasons'])->first(fn (array $g) => in_array($reason, $g['items'], true))['group'] ?? null
+            : null;
+
+        $description = $data['description'];
+
+        /** @var Pqrs $pqrs */
+        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $by, $data, $type, $risk, $channel, $receivedAt, $anonymous, $email, $action, $respondedAt, $reason, $reasonGroup, $description, $files) {
+            $sedeId = isset($data['sede_id']) ? (int) $data['sede_id'] : null;
+
+            $pqrs = Pqrs::create([
+                'radicado' => $this->nextRadicado($tenant, $sedeId, $schema),
+                'type' => $type,
+                'sede_id' => $sedeId,
+                'risk_level' => $risk,
+                'status' => PqrsStatus::EnTramite,
+                'channel' => $channel->value,
+                'received_at' => $receivedAt,
+                'registered_by' => $by->id,
+                'is_anonymous' => $anonymous,
+                'requester_name' => $anonymous ? 'Anónimo' : $data['requester_name'],
+                'requester_document_type' => $anonymous ? null : ($data['requester_document_type'] ?? null),
+                'requester_document' => $anonymous ? null : ($data['requester_document'] ?? null),
+                'requester_email' => $email,
+                'requester_phone' => $data['requester_phone'] ?? null,
+                'affected_name' => $data['affected_name'] ?? null,
+                'affected_document_type' => $data['affected_document_type'] ?? null,
+                'affected_document' => $data['affected_document'] ?? null,
+                'affected_phone' => $data['affected_phone'] ?? null,
+                'affected_email' => filled($data['affected_email'] ?? null) ? Str::lower($data['affected_email']) : null,
+                'eps' => $data['eps'] ?? null,
+                'health_regime' => $data['health_regime'] ?? null,
+                'service' => $data['service'] ?? null,
+                'complaint_area' => $type === PqrsType::Queja->value ? ($data['complaint_area'] ?? null) : null,
+                'reason_group' => $reasonGroup,
+                'reason' => $reason,
+                'quality_attribute' => in_array($type, [PqrsType::Queja->value, PqrsType::Reclamo->value], true)
+                    ? ($data['quality_attribute'] ?? null)
+                    : null,
+                // El formulario interno pide un resumen; el asunto es su comienzo.
+                'subject' => Str::limit((string) preg_replace('/\s+/u', ' ', $description), 120),
+                'description' => $description,
+                'extra_fields' => [],
+                ...Sla::deadlines($receivedAt, Sla::for($schema, $type, $risk)),
+            ]);
+
+            $activity = $pqrs->activities()->create([
+                'user_id' => $by->id,
+                'type' => PqrsActivity::TYPE_CREATED,
+                'body' => "Solicitud registrada desde el panel. Canal: {$channel->label()}. Recibida el {$receivedAt->format('Y-m-d H:i')}.",
+                'is_public' => true,
+            ]);
+
+            $this->storeAttachments($pqrs, $files, $activity, $stored);
+
+            if ($action !== null && $respondedAt !== null) {
+                // Ya se le respondió por fuera de la plataforma: queda terminada
+                // con esa respuesta, a cargo de quien la registró.
+                $pqrs->forceFill(['assigned_to' => $by->id, 'responded_at' => $respondedAt])->save();
+
+                $pqrs->activities()->create([
+                    'user_id' => $by->id,
+                    'type' => PqrsActivity::TYPE_RESPONSE,
+                    'body' => $action,
+                    'is_public' => true,
+                    'meta' => ['responded_at' => $respondedAt->toIso8601String()],
+                ]);
+
+                $this->transition($pqrs, PqrsStatus::Cerrada, $by);
+            } elseif ($action !== null) {
+                // Gestión sin fecha de respuesta: no se cierra.
+                $pqrs->activities()->create([
+                    'user_id' => $by->id,
+                    'type' => PqrsActivity::TYPE_NOTE,
+                    'body' => "Gestión registrada (sin fecha de respuesta, la solicitud sigue abierta):\n{$action}",
+                    'is_public' => false,
+                ]);
+            }
+
+            return $pqrs;
+        });
+
+        if ($pqrs->status->isOpen()) {
+            // Si dejó correo, recibe el acuse con su radicado.
+            $this->acknowledged = $pqrs->requester_email !== null && $this->mayAcknowledge($pqrs->requester_email);
+
+            if ($this->acknowledged) {
+                $this->safely(fn () => Notification::route('mail', $pqrs->requester_email)
+                    ->notify(new PqrsReceivedNotification($pqrs, $tenant)));
+            }
+
+            // Avisa al equipo de la sede, como las del portal.
+            PqrsArrivedAtSede::dispatch($pqrs, $tenant);
+        }
 
         return $pqrs;
     }
@@ -183,12 +316,15 @@ class PqrsService
      *
      * @param  list<UploadedFile>  $files
      */
-    public function addActivity(Tenant $tenant, Pqrs $pqrs, User $user, string $type, string $body, array $files = [], bool $take = false): PqrsActivity
+    public function addActivity(Tenant $tenant, Pqrs $pqrs, User $user, string $type, string $body, array $files = [], bool $take = false, ?CarbonInterface $respondedAt = null): PqrsActivity
     {
         $isResponse = $type === PqrsActivity::TYPE_RESPONSE;
+        // Fecha real de respuesta: solo si se respondió por fuera de la
+        // plataforma (p. ej. por teléfono o en persona), y nunca futura.
+        $respondedAt = $isResponse && $respondedAt !== null && $respondedAt->isPast() ? $respondedAt : null;
 
         /** @var PqrsActivity $activity */
-        $activity = $this->transactionWithFiles(function (array &$stored) use ($pqrs, $user, $type, $body, $isResponse, $files, $take) {
+        $activity = $this->transactionWithFiles(function (array &$stored) use ($pqrs, $user, $type, $body, $isResponse, $files, $take, $respondedAt) {
             $this->lockAndRefresh($pqrs);
 
             if ($isResponse) {
@@ -200,6 +336,7 @@ class PqrsService
                 'type' => $type,
                 'body' => $body,
                 'is_public' => $isResponse,
+                'meta' => $respondedAt !== null ? ['responded_at' => $respondedAt->toIso8601String()] : null,
             ]);
 
             $this->storeAttachments($pqrs, $files, $activity, $stored);
@@ -207,7 +344,7 @@ class PqrsService
             if ($isResponse) {
                 // Se conserva la fecha de la primera respuesta (es la que cuenta para el plazo).
                 // Enviar la respuesta termina la solicitud automáticamente.
-                $pqrs->responded_at ??= now();
+                $pqrs->responded_at ??= $respondedAt ?? now();
                 $this->transition($pqrs, PqrsStatus::Cerrada, $user);
                 $pqrs->save();
             } elseif ($pqrs->status === PqrsStatus::Radicada && $this->isInCharge($pqrs, $user)) {
@@ -292,19 +429,20 @@ class PqrsService
      *
      * Lo puede hacer quien la puede atender (su responsable, un administrador
      * o, si está libre, cualquier agente que la vea). La fecha máxima de
-     * respuesta se recalcula con el plazo del nuevo tipo, contado desde la
-     * radicación. Queda en el historial con el motivo.
+     * respuesta se recalcula con el plazo del nuevo tipo, contado desde que se
+     * recibió. Queda en el historial con el motivo.
      */
     public function changeType(Tenant $tenant, Pqrs $pqrs, string $type, User $by, ?string $reason = null): void
     {
-        $types = collect($tenant->resolvedFormSchema()['types'])->keyBy('key');
+        $schema = $tenant->resolvedFormSchema();
+        $types = collect($schema['types'])->keyBy('key');
         $reason = filled($reason) ? trim((string) $reason) : null;
 
         if (! $types->has($type)) {
             throw ValidationException::withMessages(['type' => 'Ese tipo de solicitud no existe.']);
         }
 
-        DB::transaction(function () use ($pqrs, $type, $by, $reason, $types) {
+        DB::transaction(function () use ($pqrs, $type, $by, $reason, $types, $schema) {
             $this->lockAndRefresh($pqrs);
             $from = $pqrs->type;
 
@@ -315,7 +453,8 @@ class PqrsService
             $this->ensureInCharge($pqrs, $by, 'type', 'reclasificarla');
 
             $label = fn (string $key) => $types[$key]['label'] ?? (PqrsType::tryFrom($key)?->label() ?? $key);
-            $sla = (int) ($types[$type]['sla_days'] ?? PqrsType::tryFrom($type)?->defaultSlaDays() ?? 15);
+            // El nivel de riesgo solo aplica a los reclamos.
+            $risk = $type === PqrsType::Reclamo->value ? $pqrs->risk_level : null;
 
             $body = "Reclasificada de «{$label($from)}» a «{$label($type)}».";
 
@@ -325,9 +464,8 @@ class PqrsService
 
             $pqrs->forceFill([
                 'type' => $type,
-                // El nivel de riesgo solo aplica a los reclamos.
-                'risk_level' => $type === PqrsType::Reclamo->value ? $pqrs->risk_level : null,
-                'due_at' => BusinessDays::add($pqrs->created_at, $sla),
+                'risk_level' => $risk,
+                ...Sla::deadlines($pqrs->received_at ?? $pqrs->created_at, Sla::for($schema, $type, $risk)),
             ])->save();
 
             $pqrs->activities()->create([
@@ -621,16 +759,29 @@ class PqrsService
     }
 
     /**
-     * Siguiente número de radicado: PREFIJO-AÑO-00001.
+     * Siguiente número de radicado: PREFIJO-AÑO-00001, o con el formato por
+     * sede PREFIJO-CÓDIGO_SEDE-AÑO-0001 (p. ej. PQRS-33-2026-0019), si la
+     * empresa lo eligió y la sede tiene código. Cada sede lleva su propio
+     * consecutivo, que vuelve a empezar cada año. El radicado no cambia si
+     * después la PQRSF se traslada de sede.
      *
      * Usa un contador por prefijo y año (tabla pqrs_sequences). La fila queda
      * bloqueada por el UPDATE hasta que termina la transacción, así dos
      * radicaciones simultáneas nunca reciben el mismo número y un radicado
      * nunca se reutiliza (aunque se borre una PQRSF).
+     *
+     * @param  array<string, mixed>|null  $schema  Formulario resuelto (para no volver a calcularlo)
      */
-    protected function nextRadicado(Tenant $tenant): string
+    protected function nextRadicado(Tenant $tenant, ?int $sedeId = null, ?array $schema = null): string
     {
-        $scope = $tenant->radicado_prefix.'-'.now()->year;
+        $schema ??= $tenant->resolvedFormSchema();
+        $code = ($schema['radicado_format'] ?? 'company') === 'sede' && $sedeId !== null
+            ? Sede::whereKey($sedeId)->value('code')
+            : null;
+
+        $scope = filled($code)
+            ? "{$tenant->radicado_prefix}-{$code}-".now()->year
+            : $tenant->radicado_prefix.'-'.now()->year;
         $counter = fn () => DB::table('pqrs_sequences')->where('scope', $scope);
 
         if ($counter()->increment('last_value', 1, ['updated_at' => now()]) === 0) {
@@ -646,7 +797,7 @@ class PqrsService
             $counter()->increment('last_value', 1, ['updated_at' => now()]);
         }
 
-        return sprintf('%s-%05d', $scope, (int) $counter()->value('last_value'));
+        return sprintf(filled($code) ? '%s-%04d' : '%s-%05d', $scope, (int) $counter()->value('last_value'));
     }
 
     /**

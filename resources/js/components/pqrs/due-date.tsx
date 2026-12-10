@@ -1,17 +1,24 @@
-import { daysUntil, formatDate } from '@/lib/format';
+import {
+    daysUntil,
+    formatDate,
+    formatDateTime,
+    formatHours,
+    isEndOfDay,
+} from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { PqrsStatus } from '@/types';
+import type { DueState, PqrsStatus } from '@/types';
 
 /**
- * Días antes del vencimiento en que una solicitud pasa a «por vencer».
- * El mismo margen que usa el tablero (DashboardController → due_soon).
+ * Respaldo cuando el servidor no manda el semáforo: días antes del
+ * vencimiento en que una solicitud pasa a «por vencer». El servidor usa la
+ * última cuarta parte del plazo, máximo 3 días (App\Support\Sla::warnAt).
  */
 export const DUE_SOON_DAYS = 3;
 
 type Light = 'on_time' | 'due_soon' | 'overdue' | 'done' | 'no_due';
 
 const LIGHTS: Record<Light, { label: string; dot: string }> = {
-    on_time: { label: 'A tiempo', dot: 'bg-emerald-500' },
+    on_time: { label: 'En plazo', dot: 'bg-emerald-500' },
     due_soon: { label: 'Por vencer', dot: 'bg-amber-400' },
     overdue: { label: 'Vencida', dot: 'bg-red-600' },
     done: {
@@ -25,15 +32,23 @@ function isOpen(status: PqrsStatus): boolean {
     return status === 'radicada' || status === 'en_tramite';
 }
 
-/**
- * Color del semáforo de una solicitud. «Vencida» la decide el servidor
- * (is_overdue), que es quien conoce la hora exacta del plazo.
- */
-export function dueLight(pqrs: {
+type LightInput = {
     status: PqrsStatus;
     due_at: string | null;
     is_overdue: boolean;
-}): Light {
+    due_state?: DueState;
+};
+
+/**
+ * Color del semáforo de una solicitud. Lo decide el servidor (due_state),
+ * que conoce el plazo de cada una (un reclamo vital de 24 h se pone amarillo
+ * 6 h antes; una petición de 15 días, 3 días antes).
+ */
+export function dueLight(pqrs: LightInput): Light {
+    if (pqrs.due_state) {
+        return pqrs.due_state;
+    }
+
     if (!isOpen(pqrs.status)) {
         return 'done';
     }
@@ -60,7 +75,7 @@ export function DueLight({
     pqrs,
     className,
 }: {
-    pqrs: { status: PqrsStatus; due_at: string | null; is_overdue: boolean };
+    pqrs: LightInput;
     className?: string;
 }) {
     const light = LIGHTS[dueLight(pqrs)];
@@ -84,10 +99,10 @@ export function DueLight({
  */
 export function DueLightLegend({ className }: { className?: string }) {
     const items: { light: Light; label: string }[] = [
-        { light: 'on_time', label: 'A tiempo' },
+        { light: 'on_time', label: 'En plazo' },
         {
             light: 'due_soon',
-            label: `Por vencer (${DUE_SOON_DAYS} días o menos)`,
+            label: 'Por vencer (último cuarto del plazo, máx. 3 días)',
         },
         { light: 'overdue', label: 'Vencida' },
         { light: 'done', label: 'Atendida' },
@@ -134,11 +149,35 @@ export function DueDate({
 }) {
     const days = daysUntil(dueAt);
     const late = overdue || (days !== null && days < 0);
+    const hoursLeft =
+        dueAt === null
+            ? null
+            : Math.floor((new Date(dueAt).getTime() - Date.now()) / 3_600_000);
+    // Plazos en horas (vencen a una hora exacta, no al final del día).
+    const exactTime = dueAt !== null && !isEndOfDay(dueAt);
 
     return (
         <div className={cn('leading-tight', className)}>
-            <p className="tabular-nums">{formatDate(dueAt)}</p>
-            {open && days !== null && (
+            <p className="tabular-nums">
+                {exactTime ? formatDateTime(dueAt) : formatDate(dueAt)}
+            </p>
+            {open && hoursLeft !== null && hoursLeft >= 0 && hoursLeft < 48 && !late ? (
+                <p
+                    className={cn(
+                        'text-xs font-medium',
+                        hoursLeft < 24
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-muted-foreground',
+                    )}
+                >
+                    Faltan {formatHours(hoursLeft)}
+                </p>
+            ) : open && late && hoursLeft !== null && hoursLeft > -48 ? (
+                <p className="text-xs font-medium text-red-600 dark:text-red-400">
+                    Vencida hace {formatHours(Math.max(1, -hoursLeft))}
+                </p>
+            ) : null}
+            {open && days !== null && (hoursLeft === null || Math.abs(hoursLeft) >= 48) && (
                 <p
                     className={cn(
                         'text-xs',

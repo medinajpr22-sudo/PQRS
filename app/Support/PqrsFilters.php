@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
+use App\Enums\RiskLevel;
 use App\Models\Pqrs;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -34,6 +36,12 @@ final readonly class PqrsFilters
         public string $to = '',
         /** Solo las abiertas (radicadas o en trámite). */
         public bool $open = false,
+        /** Canal de presentación (ver App\Enums\PqrsChannel). */
+        public string $channel = '',
+        /** Nivel de riesgo de los reclamos (simple, priorizado, vital). */
+        public string $risk = '',
+        /** Semáforo: on_time, due_soon u overdue (solo abiertas). */
+        public string $due = '',
     ) {}
 
     public static function fromRequest(Request $request): self
@@ -52,6 +60,9 @@ final readonly class PqrsFilters
             from: self::date($text('from')) !== null ? $text('from') : '',
             to: self::date($text('to')) !== null ? $text('to') : '',
             open: $request->boolean('open'),
+            channel: PqrsChannel::tryFrom($text('channel')) !== null ? $text('channel') : '',
+            risk: RiskLevel::tryFrom($text('risk')) !== null ? $text('risk') : '',
+            due: in_array($text('due'), Pqrs::DUE_STATES, true) ? $text('due') : '',
         );
     }
 
@@ -80,10 +91,18 @@ final readonly class PqrsFilters
                 ->orWhereLike('subject', "%{$this->search}%")))
             ->when($this->status !== '', fn ($q) => $q->where('status', $this->status))
             ->when($this->type !== '', fn ($q) => $q->where('type', $this->type))
+            ->when($this->channel !== '', fn ($q) => $q->where('channel', $this->channel))
+            ->when($this->risk !== '', fn ($q) => $q->where('risk_level', $this->risk))
             ->when($this->overdue, fn ($q) => $q->overdue())
+            ->when($this->due !== '', fn ($q) => $q->whereDueState($this->due))
             ->when($this->open, fn ($q) => $q->open())
-            ->when($from !== null, fn ($q) => $q->where('created_at', '>=', $from?->startOfDay()))
-            ->when($to !== null, fn ($q) => $q->where('created_at', '<=', $to?->endOfDay()));
+            // Por fecha de recibido (las antiguas, sin ella, por la de radicación).
+            ->when($from !== null, fn ($q) => $q->where(fn ($q) => $q
+                ->where('received_at', '>=', $from?->startOfDay())
+                ->orWhere(fn ($q) => $q->whereNull('received_at')->where('created_at', '>=', $from?->startOfDay()))))
+            ->when($to !== null, fn ($q) => $q->where(fn ($q) => $q
+                ->where('received_at', '<=', $to?->endOfDay())
+                ->orWhere(fn ($q) => $q->whereNull('received_at')->where('created_at', '<=', $to?->endOfDay()))));
     }
 
     /**
@@ -91,11 +110,11 @@ final readonly class PqrsFilters
      */
     public function withoutSede(): self
     {
-        return new self($this->search, $this->status, $this->type, '', $this->assigned, $this->overdue, $this->from, $this->to, $this->open);
+        return new self($this->search, $this->status, $this->type, '', $this->assigned, $this->overdue, $this->from, $this->to, $this->open, $this->channel, $this->risk, $this->due);
     }
 
     /**
-     * @return array{search: string, status: string, type: string, sede: string, assigned: string, overdue: bool, from: string, to: string, open: bool}
+     * @return array{search: string, status: string, type: string, sede: string, assigned: string, overdue: bool, from: string, to: string, open: bool, channel: string, risk: string, due: string}
      */
     public function toArray(): array
     {
@@ -109,6 +128,9 @@ final readonly class PqrsFilters
             'from' => $this->from,
             'to' => $this->to,
             'open' => $this->open,
+            'channel' => $this->channel,
+            'risk' => $this->risk,
+            'due' => $this->due,
         ];
     }
 

@@ -1,11 +1,14 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     ExternalLink,
+    FileSpreadsheet,
     Inbox,
     LayoutGrid,
     LifeBuoy,
+    ListChecks,
     MapPin,
     Palette,
+    Smile,
     UserCheck,
     Users,
 } from 'lucide-react';
@@ -59,10 +62,22 @@ export function TenantAdminSidebar() {
         },
     ];
 
-    // Solo el administrador de empresa gestiona usuarios, sedes y colores.
+    // Solo el administrador de empresa gestiona usuarios, sedes, catálogos y colores.
     const administration: NavItem[] =
         auth.user?.role === 'admin'
             ? [
+                  {
+                      title: 'Informe mensual',
+                      href: admin.reports.index(),
+                      icon: FileSpreadsheet,
+                      isActive: currentUrl.startsWith('/admin/informes'),
+                  },
+                  {
+                      title: 'Encuestas',
+                      href: admin.surveys.index(),
+                      icon: Smile,
+                      isActive: currentUrl.startsWith('/admin/encuestas'),
+                  },
                   {
                       title: 'Usuarios',
                       href: admin.users.index(),
@@ -74,6 +89,12 @@ export function TenantAdminSidebar() {
                       href: admin.sedes.index(),
                       icon: MapPin,
                       isActive: currentUrl.startsWith('/admin/sedes'),
+                  },
+                  {
+                      title: 'Catálogos y plazos',
+                      href: admin.catalogs.edit(),
+                      icon: ListChecks,
+                      isActive: currentUrl.startsWith('/admin/catalogos'),
                   },
                   {
                       title: 'Colores',

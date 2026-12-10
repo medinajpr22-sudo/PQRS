@@ -3,6 +3,9 @@
 namespace App\Http\Requests\Central;
 
 use App\Enums\PqrsType;
+use App\Enums\RiskLevel;
+use App\Support\Catalogs;
+use App\Support\Sla;
 use App\Support\TenantDefaults;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -27,7 +30,16 @@ class UpdateTenantFormRequest extends FormRequest
             'types.*.label' => ['required', 'string', 'max:60'],
             'types.*.description' => ['nullable', 'string', 'max:400'],
             'types.*.enabled' => ['required', 'boolean'],
-            'types.*.sla_days' => ['required', 'integer', 'min:1', 'max:90'],
+            'types.*.sla_days' => ['required', 'integer', 'min:1', 'max:'.max(Sla::MAX)],
+            'types.*.sla_unit' => ['sometimes', Rule::in(Sla::UNITS)],
+
+            'risk_sla' => ['sometimes', 'array'],
+            'risk_sla.*.value' => ['required', 'integer', 'min:1', 'max:'.max(Sla::MAX)],
+            'risk_sla.*.unit' => ['required', Rule::in(Sla::UNITS)],
+
+            'radicado_format' => ['sometimes', Rule::in(TenantDefaults::RADICADO_FORMATS)],
+
+            ...self::catalogRules(),
 
             'fields' => ['present', 'array', 'max:20'],
             'fields.*.key' => ['required', 'string', 'max:40', 'regex:/^[a-z][a-z0-9_]*$/', 'distinct'],
@@ -63,6 +75,29 @@ class UpdateTenantFormRequest extends FormRequest
                     $validator->errors()->add('types', 'Debes habilitar al menos un tipo de solicitud.');
                 }
 
+                // Cada unidad tiene su tope (p. ej. 720 horas, 90 días hábiles).
+                foreach ($types as $i => $type) {
+                    $unit = in_array($type['sla_unit'] ?? null, Sla::UNITS, true) ? $type['sla_unit'] : Sla::BUSINESS_DAYS;
+
+                    if ((int) ($type['sla_days'] ?? 0) > Sla::MAX[$unit]) {
+                        $validator->errors()->add("types.{$i}.sla_days", 'El plazo máximo es '.Sla::label(['value' => Sla::MAX[$unit], 'unit' => $unit]).'.');
+                    }
+                }
+
+                foreach ((array) $this->input('risk_sla', []) as $level => $sla) {
+                    if (RiskLevel::tryFrom((string) $level) === null) {
+                        $validator->errors()->add('risk_sla', 'Nivel de riesgo desconocido.');
+
+                        continue;
+                    }
+
+                    $unit = in_array($sla['unit'] ?? null, Sla::UNITS, true) ? $sla['unit'] : Sla::BUSINESS_DAYS;
+
+                    if ((int) ($sla['value'] ?? 0) > Sla::MAX[$unit]) {
+                        $validator->errors()->add("risk_sla.{$level}.value", 'El plazo máximo es '.Sla::label(['value' => Sla::MAX[$unit], 'unit' => $unit]).'.');
+                    }
+                }
+
                 foreach ($this->input('fields', []) as $i => $field) {
                     if (in_array($field['type'] ?? null, ['select', 'radio'], true) && empty($field['options'])) {
                         $validator->errors()->add("fields.{$i}.options", 'Agrega al menos una opción para este campo.');
@@ -73,13 +108,37 @@ class UpdateTenantFormRequest extends FormRequest
     }
 
     /**
+     * Reglas de los catálogos (las comparte el panel de la empresa).
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    public static function catalogRules(): array
+    {
+        $rules = [
+            'catalogs' => ['sometimes', 'array'],
+            'catalogs.claim_reasons' => ['sometimes', 'array', 'max:'.Catalogs::MAX_GROUPS],
+            'catalogs.claim_reasons.*.group' => ['required', 'string', 'max:80'],
+            'catalogs.claim_reasons.*.items' => ['present', 'array', 'max:'.Catalogs::MAX_ITEMS],
+            'catalogs.claim_reasons.*.items.*' => ['required', 'string', 'max:150'],
+        ];
+
+        foreach (Catalogs::LISTS as $list) {
+            $rules["catalogs.{$list}"] = ['sometimes', 'array', 'max:'.Catalogs::MAX_ITEMS];
+            $rules["catalogs.{$list}.*"] = ['required', 'string', 'max:150'];
+        }
+
+        return $rules;
+    }
+
+    /**
      * @return array<string, string>
      */
     public function attributes(): array
     {
         return [
             'types.*.label' => 'nombre del tipo',
-            'types.*.sla_days' => 'días de respuesta',
+            'types.*.sla_days' => 'plazo de respuesta',
+            'risk_sla.*.value' => 'plazo del nivel de riesgo',
             'fields.*.key' => 'identificador del campo',
             'fields.*.label' => 'etiqueta del campo',
             'fields.*.options.*' => 'opción',
@@ -125,6 +184,15 @@ class UpdateTenantFormRequest extends FormRequest
         ])->values()->all();
 
         $data['services'] = array_values(array_map('trim', $data['services'] ?? []));
+
+        // Lo que no venga en la petición se conserva como estaba guardado.
+        $current = $this->route('tenant')?->resolvedFormSchema() ?? [];
+
+        foreach (['risk_sla', 'radicado_format', 'catalogs'] as $key) {
+            if (! array_key_exists($key, $data) && array_key_exists($key, $current)) {
+                $data[$key] = $current[$key];
+            }
+        }
 
         return TenantDefaults::mergeFormSchema($data);
     }

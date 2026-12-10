@@ -27,9 +27,10 @@ class SedeController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $request->validate(CompanyUsers::sedeRules(), [], ['name' => 'nombre']);
+        CompanyUsers::normalizeSede($request);
+        $data = $request->validate(CompanyUsers::sedeRules(), CompanyUsers::sedeMessages(), CompanyUsers::sedeAttributes());
 
-        $sede = Sede::create(['name' => trim($data['name']), 'is_active' => true]);
+        $sede = Sede::create([...CompanyUsers::sedeAttributesFrom($data), 'is_active' => true]);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Sede {$sede->name} creada. Asígnala a los agentes que la atienden."]);
 
@@ -38,12 +39,10 @@ class SedeController extends Controller
 
     public function update(Request $request, Sede $sede): RedirectResponse
     {
-        $data = $request->validate(CompanyUsers::sedeRules($sede), [], ['name' => 'nombre', 'is_active' => 'estado']);
+        CompanyUsers::normalizeSede($request);
+        $data = $request->validate(CompanyUsers::sedeRules($sede), CompanyUsers::sedeMessages(), CompanyUsers::sedeAttributes());
 
-        $sede->update([
-            'name' => trim($data['name']),
-            'is_active' => (bool) $data['is_active'],
-        ]);
+        $sede->update(CompanyUsers::sedeAttributesFrom($data));
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Sede {$sede->name} actualizada."]);
 

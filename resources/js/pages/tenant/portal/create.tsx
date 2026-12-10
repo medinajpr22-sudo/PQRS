@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { useLocale, useT } from '@/i18n';
+import { slaText, useLocale, useT } from '@/i18n';
 import { formatFileSize } from '@/lib/format';
 import { describeLimits, pickFiles } from '@/lib/upload-limits';
 import type { UploadRules } from '@/lib/upload-limits';
@@ -187,7 +187,11 @@ export default function CreatePqrs({
                                             </span>
                                             <span className="mt-1 block text-xs font-medium text-zinc-600">
                                                 {t('form.type.sla', {
-                                                    days: type.sla_days,
+                                                    time: slaText(
+                                                        t,
+                                                        type.sla_days,
+                                                        type.sla_unit,
+                                                    ),
                                                 })}
                                             </span>
                                         </span>

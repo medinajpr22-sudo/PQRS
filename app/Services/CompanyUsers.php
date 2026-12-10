@@ -275,6 +275,7 @@ class CompanyUsers
             ->map(fn (Sede $s) => [
                 'id' => $s->id,
                 'name' => $s->name,
+                'code' => $s->code,
                 'is_active' => $s->is_active,
                 'agents_count' => (int) $s->getAttribute('agents_count'),
                 'open_pqrs_count' => (int) $s->getAttribute('open_pqrs_count'),
@@ -289,11 +290,64 @@ class CompanyUsers
     public static function sedeRules(?Sede $sede = null): array
     {
         $unique = Rule::unique('sedes', 'name');
+        $uniqueCode = Rule::unique('sedes', 'code');
 
         return array_filter([
             'name' => ['required', 'string', 'max:120', $sede ? $unique->ignore($sede->id) : $unique],
+            // Letras y números: va dentro del radicado (PQRS-33-2026-0019).
+            'code' => ['nullable', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/', $sede ? $uniqueCode->ignore($sede->id) : $uniqueCode],
             'is_active' => $sede ? ['required', 'boolean'] : null,
         ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function sedeAttributes(): array
+    {
+        return ['name' => 'nombre', 'code' => 'código', 'is_active' => 'estado'];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function sedeMessages(): array
+    {
+        return ['code.regex' => 'El código solo admite letras y números, sin espacios.'];
+    }
+
+    /**
+     * El código se guarda en mayúsculas y sin espacios. Vacío = sin código.
+     * Si el formulario no lo envía, no se toca.
+     */
+    public static function normalizeSede(Request $request): void
+    {
+        if (! $request->has('code')) {
+            return;
+        }
+
+        $code = $request->input('code');
+
+        $request->merge(['code' => is_string($code) && trim($code) !== '' ? Str::upper(trim($code)) : null]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validado con sedeRules().
+     * @return array<string, mixed>
+     */
+    public static function sedeAttributesFrom(array $data): array
+    {
+        $attributes = ['name' => trim($data['name'])];
+
+        if (array_key_exists('code', $data)) {
+            $attributes['code'] = $data['code'];
+        }
+
+        if (array_key_exists('is_active', $data)) {
+            $attributes['is_active'] = (bool) $data['is_active'];
+        }
+
+        return $attributes;
     }
 
     /**

@@ -1,5 +1,4 @@
 import { useForm } from '@inertiajs/react';
-import { useState } from 'react';
 import {
     ArrowDown,
     ArrowUp,
@@ -17,6 +16,12 @@ import {
 } from 'lucide-react';
 import TenantFormController from '@/actions/App/Http/Controllers/Central/TenantFormController';
 import InputError from '@/components/input-error';
+import {
+    CatalogsEditor,
+    LinesField,
+    SlaInput,
+    TemplateButton,
+} from '@/components/pqrs/catalogs-editor';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -32,7 +37,13 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import type { FormField, FormFieldType, FormSchema } from '@/types';
+import type {
+    CatalogTemplate,
+    FormField,
+    FormFieldType,
+    FormSchema,
+    SlaUnitOption,
+} from '@/types';
 
 const FIELD_TYPES: {
     value: FormFieldType;
@@ -73,20 +84,25 @@ function keyFromLabel(label: string, existing: string[]): string {
 export function FormBuilder({
     tenantId,
     schema,
+    slaUnits = [],
+    riskLevels = [],
+    template,
+    radicadoPrefix = 'PQRS',
 }: {
     tenantId: string;
     schema: FormSchema;
+    slaUnits?: SlaUnitOption[];
+    riskLevels?: { value: string; label: string }[];
+    template?: CatalogTemplate;
+    radicadoPrefix?: string;
 }) {
     const form = useForm<FormSchema>(schema);
     const { data, setData, errors } = form;
     const err = errors as Record<string, string | undefined>;
-    // Servicios, uno por línea (se guardan como lista).
-    const [servicesText, setServicesText] = useState(
-        schema.services.join('\n'),
-    );
     const servicesError = Object.entries(err).find(([k]) =>
         k.startsWith('services'),
     )?.[1];
+    const year = new Date().getFullYear();
 
     const updateField = (index: number, patch: Partial<FormField>) =>
         setData(
@@ -142,8 +158,9 @@ export function FormBuilder({
                 <CardHeader>
                     <CardTitle>Tipos de solicitud</CardTitle>
                     <CardDescription>
-                        Activa los tipos que recibe la empresa, cambia su nombre
-                        y define el plazo de respuesta en días hábiles.
+                        Activa los tipos que se muestran en el portal, cambia su
+                        nombre y define el plazo de respuesta (horas, días
+                        hábiles o días calendario).
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -151,7 +168,7 @@ export function FormBuilder({
                         <div
                             key={type.key}
                             className={cn(
-                                'grid items-start gap-3 rounded-lg border p-3 md:grid-cols-[auto_1fr_2fr_7rem]',
+                                'grid items-start gap-3 rounded-lg border p-3 lg:grid-cols-[auto_1fr_2fr_auto]',
                                 !type.enabled && 'bg-muted/40 opacity-70',
                             )}
                         >
@@ -219,40 +236,27 @@ export function FormBuilder({
                                 aria-label="Descripción"
                                 placeholder="Descripción para el ciudadano"
                             />
-                            <div className="grid gap-1">
-                                <div className="flex items-center gap-2">
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        max={90}
-                                        value={type.sla_days}
-                                        onChange={(e) =>
-                                            setData(
-                                                'types',
-                                                data.types.map((t, j) =>
-                                                    j === i
-                                                        ? {
-                                                              ...t,
-                                                              sla_days: Number(
-                                                                  e.target
-                                                                      .value,
-                                                              ),
-                                                          }
-                                                        : t,
-                                                ),
-                                            )
-                                        }
-                                        aria-label="Días hábiles"
-                                        className="w-16"
-                                    />
-                                    <span className="text-xs text-muted-foreground">
-                                        días
-                                    </span>
-                                </div>
-                                <InputError
-                                    message={err[`types.${i}.sla_days`]}
-                                />
-                            </div>
+                            <SlaInput
+                                value={type.sla_days}
+                                unit={type.sla_unit}
+                                units={slaUnits}
+                                label={`Plazo de ${type.label}`}
+                                error={err[`types.${i}.sla_days`]}
+                                onChange={(sla) =>
+                                    setData(
+                                        'types',
+                                        data.types.map((t, j) =>
+                                            j === i
+                                                ? {
+                                                      ...t,
+                                                      sla_days: sla.value,
+                                                      sla_unit: sla.unit,
+                                                  }
+                                                : t,
+                                        ),
+                                    )
+                                }
+                            />
                         </div>
                     ))}
                     <InputError message={err.types} />
@@ -341,35 +345,141 @@ export function FormBuilder({
                         checked={data.health_data}
                         onChange={(v) => setData('health_data', v)}
                     />
-                    <div className="grid gap-2">
-                        <Label htmlFor="services">
-                            Servicios que presta la empresa
+                    <LinesField
+                        id="services"
+                        label="Programas de atención / servicios"
+                        help="Uno por línea (Hemodiálisis, Consulta externa…). El ciudadano elige el que recibió. Déjalo vacío para no preguntarlo."
+                        value={data.services}
+                        onChange={(items) => setData('services', items)}
+                        error={servicesError}
+                        placeholder={
+                            'Hemodiálisis\nDiálisis peritoneal\nConsulta externa'
+                        }
+                    />
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Radicado y reclamos por nivel de riesgo</CardTitle>
+                    <CardDescription>
+                        Formato del número de radicado y plazo de cada nivel de
+                        riesgo de los reclamos.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-6 md:grid-cols-2">
+                    <div className="grid content-start gap-2">
+                        <Label htmlFor="radicado_format">
+                            Formato del radicado
                         </Label>
-                        <Textarea
-                            id="services"
-                            rows={5}
-                            value={servicesText}
-                            placeholder={
-                                'Hemodiálisis\nDiálisis peritoneal\nConsulta externa'
-                            }
-                            onChange={(e) => {
-                                setServicesText(e.target.value);
+                        <NativeSelect
+                            id="radicado_format"
+                            value={data.radicado_format}
+                            onChange={(e) =>
                                 setData(
-                                    'services',
-                                    e.target.value
-                                        .split('\n')
-                                        .map((line) => line.trim())
-                                        .filter(Boolean),
-                                );
-                            }}
-                        />
+                                    'radicado_format',
+                                    e.target.value as FormSchema['radicado_format'],
+                                )
+                            }
+                        >
+                            <option value="company">
+                                Por empresa ({radicadoPrefix}-{year}-00001)
+                            </option>
+                            <option value="sede">
+                                Por sede ({radicadoPrefix}-33-{year}-0001)
+                            </option>
+                        </NativeSelect>
                         <p className="text-xs text-muted-foreground">
-                            Uno por línea. El ciudadano elige el que recibió en
-                            «Servicio recibido». Déjalo vacío para no
-                            preguntarlo.
+                            Por sede: cada sede lleva su consecutivo con su
+                            código (pestaña «Usuarios y sedes»). Si la sede no
+                            tiene código, se usa el formato por empresa. Los
+                            radicados que ya existen no cambian.
                         </p>
-                        <InputError message={servicesError} />
+                        <InputError message={err.radicado_format} />
                     </div>
+                    <div
+                        className={cn(
+                            'grid content-start gap-3',
+                            !data.risk_levels && 'opacity-50',
+                        )}
+                    >
+                        <p className="text-sm font-medium">
+                            Plazo por nivel de riesgo
+                        </p>
+                        {riskLevels.map((level) => {
+                            const sla = data.risk_sla[level.value];
+
+                            return (
+                                <div
+                                    key={level.value}
+                                    className="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                    <span className="text-sm">
+                                        {level.label}
+                                    </span>
+                                    {sla && (
+                                        <SlaInput
+                                            value={sla.value}
+                                            unit={sla.unit}
+                                            units={slaUnits}
+                                            label={`Plazo de ${level.label}`}
+                                            error={
+                                                err[
+                                                    `risk_sla.${level.value}.value`
+                                                ]
+                                            }
+                                            onChange={(next) =>
+                                                setData('risk_sla', {
+                                                    ...data.risk_sla,
+                                                    [level.value]: next,
+                                                })
+                                            }
+                                        />
+                                    )}
+                                </div>
+                            );
+                        })}
+                        <p className="text-xs text-muted-foreground">
+                            {data.risk_levels
+                                ? 'Los reclamos con nivel de riesgo usan este plazo en lugar del de «Reclamo».'
+                                : 'Activa «Reclamos por nivel de riesgo» para usarlos.'}
+                        </p>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1.5">
+                        <CardTitle>Catálogos de gestión</CardTitle>
+                        <CardDescription>
+                            Listas para clasificar las PQRSF: áreas y motivos
+                            de queja, motivos de reclamo, atributos de calidad
+                            y EPS. El administrador de la empresa también las
+                            puede editar desde su panel.
+                        </CardDescription>
+                    </div>
+                    {template && (
+                        <TemplateButton
+                            template={template}
+                            catalogs={data.catalogs}
+                            services={data.services}
+                            onApply={(catalogs, services) =>
+                                setData((prev) => ({
+                                    ...prev,
+                                    catalogs,
+                                    services,
+                                }))
+                            }
+                        />
+                    )}
+                </CardHeader>
+                <CardContent>
+                    <CatalogsEditor
+                        value={data.catalogs}
+                        onChange={(catalogs) => setData('catalogs', catalogs)}
+                        errors={err}
+                    />
                 </CardContent>
             </Card>
 
