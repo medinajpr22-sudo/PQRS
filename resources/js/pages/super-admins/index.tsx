@@ -14,6 +14,7 @@ import PasswordInput from '@/components/password-input';
 import { PageHeader } from '@/components/pqrs/page-header';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { LoginMethodIcons } from '@/components/users/user-fields';
 import {
     Dialog,
     DialogContent,
@@ -26,16 +27,24 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { useInitials } from '@/hooks/use-initials';
 import { formatDate } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
 import superAdmins from '@/routes/super-admins';
 import { edit as editSecurity } from '@/routes/security';
-import type { SuperAdmin } from '@/types';
+import type { LoginMethod, LoginMethodOption, SuperAdmin } from '@/types';
 
 type Props = {
     admins: SuperAdmin[];
+    loginMethods?: LoginMethodOption[];
+    /** ¿Está activo el inicio con Microsoft en la plataforma? */
+    microsoftLogin?: boolean;
 };
 
-export default function SuperAdminsIndex({ admins }: Props) {
+export default function SuperAdminsIndex({
+    admins,
+    loginMethods = [],
+    microsoftLogin = false,
+}: Props) {
     const [creating, setCreating] = useState(false);
     const [editing, setEditing] = useState<SuperAdmin | null>(null);
     const [deleting, setDeleting] = useState<SuperAdmin | null>(null);
@@ -111,6 +120,9 @@ export default function SuperAdminsIndex({ admins }: Props) {
                                         Super administrador
                                     </th>
                                     <th className="px-5 py-4 font-bold">
+                                        Ingreso
+                                    </th>
+                                    <th className="px-5 py-4 font-bold">
                                         Verificación en dos pasos
                                     </th>
                                     <th className="px-5 py-4 font-bold">
@@ -123,7 +135,7 @@ export default function SuperAdminsIndex({ admins }: Props) {
                                 {visible.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={4}
+                                            colSpan={5}
                                             className="px-5 py-12 text-center text-muted-foreground"
                                         >
                                             Ningún super administrador coincide
@@ -153,6 +165,11 @@ export default function SuperAdminsIndex({ admins }: Props) {
                                                     </p>
                                                 </div>
                                             </div>
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            <LoginMethodIcons
+                                                method={a.login_method}
+                                            />
                                         </td>
                                         <td className="px-5 py-4">
                                             {a.two_factor ? (
@@ -224,19 +241,11 @@ export default function SuperAdminsIndex({ admins }: Props) {
                     >
                         {({ processing, errors }) => (
                             <>
-                                <AdminFields errors={errors} />
-                                <div className="grid gap-2">
-                                    <Label htmlFor="new-password">
-                                        Contraseña inicial
-                                    </Label>
-                                    <PasswordInput
-                                        id="new-password"
-                                        name="password"
-                                        required
-                                        autoComplete="new-password"
-                                    />
-                                    <InputError message={errors.password} />
-                                </div>
+                                <AdminFields
+                                    errors={errors}
+                                    loginMethods={loginMethods}
+                                    microsoftLogin={microsoftLogin}
+                                />
                                 <DialogFooter className="gap-2">
                                     <Button
                                         type="button"
@@ -285,8 +294,10 @@ export default function SuperAdminsIndex({ admins }: Props) {
                                         <AdminFields
                                             errors={errors}
                                             admin={editing}
+                                            loginMethods={loginMethods}
+                                            microsoftLogin={microsoftLogin}
                                         />
-                                        {editing.is_me ? (
+                                        {editing.is_me && (
                                             <p className="text-sm text-muted-foreground">
                                                 Tu contraseña se cambia en{' '}
                                                 <Link
@@ -297,21 +308,6 @@ export default function SuperAdminsIndex({ admins }: Props) {
                                                 </Link>
                                                 , donde se pide la actual.
                                             </p>
-                                        ) : (
-                                            <div className="grid gap-2">
-                                                <Label htmlFor="edit-password">
-                                                    Nueva contraseña (opcional)
-                                                </Label>
-                                                <PasswordInput
-                                                    id="edit-password"
-                                                    name="password"
-                                                    autoComplete="new-password"
-                                                    placeholder="Déjala vacía para no cambiarla"
-                                                />
-                                                <InputError
-                                                    message={errors.password}
-                                                />
-                                            </div>
                                         )}
                                         <DialogFooter className="gap-2">
                                             <Button
@@ -391,10 +387,24 @@ export default function SuperAdminsIndex({ admins }: Props) {
 function AdminFields({
     errors,
     admin,
+    loginMethods,
+    microsoftLogin,
 }: {
     errors: Partial<Record<string, string>>;
+    /** Sin super administrador: formulario de creación. */
     admin?: SuperAdmin;
+    loginMethods: LoginMethodOption[];
+    microsoftLogin: boolean;
 }) {
+    const [method, setMethod] = useState<LoginMethod>(
+        admin?.login_method ?? 'both',
+    );
+    const creating = admin === undefined;
+    const isMe = admin?.is_me ?? false;
+    // Si hasta ahora solo entraba con Microsoft, su contraseña es aleatoria.
+    const needsPassword =
+        creating || (admin?.login_method === 'microsoft' && method !== 'microsoft');
+
     return (
         <>
             <div className="grid gap-2">
@@ -420,9 +430,99 @@ function AdminFields({
                 />
                 <InputError message={errors.email} />
                 <p className="text-xs text-muted-foreground">
-                    Con este correo inicia sesión en el panel.
+                    Con este correo inicia sesión en el panel
+                    {method !== 'password'
+                        ? ' (y con la cuenta de Microsoft de ese mismo correo).'
+                        : '.'}
                 </p>
             </div>
+
+            {loginMethods.length > 0 && (
+                <fieldset className="grid gap-2">
+                    <legend className="mb-2 text-sm font-medium">
+                        Forma de ingreso
+                    </legend>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                        {loginMethods.map((m) => (
+                            <label
+                                key={m.value}
+                                className={cn(
+                                    'flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-sm transition-colors',
+                                    method === m.value
+                                        ? 'border-foreground bg-muted/60'
+                                        : 'hover:bg-muted/40',
+                                    isMe && 'cursor-not-allowed opacity-60',
+                                )}
+                            >
+                                <span className="flex items-center gap-2 font-semibold">
+                                    <input
+                                        type="radio"
+                                        name={isMe ? undefined : 'login_method'}
+                                        value={m.value}
+                                        checked={method === m.value}
+                                        onChange={() => setMethod(m.value)}
+                                        disabled={isMe}
+                                        className="size-4"
+                                    />
+                                    {m.label}
+                                </span>
+                                <LoginMethodIcons method={m.value} />
+                            </label>
+                        ))}
+                    </div>
+                    {isMe && (
+                        <input type="hidden" name="login_method" value={method} />
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                        {isMe
+                            ? 'Tu propia forma de ingreso la cambia otro super administrador.'
+                            : loginMethods.find((m) => m.value === method)?.description}
+                    </p>
+                    {method !== 'password' && !microsoftLogin && (
+                        <p className="flex items-start gap-1.5 text-xs text-amber-600">
+                            <ShieldAlert className="mt-px size-3.5 shrink-0" />
+                            El inicio con Microsoft no está activo en la
+                            plataforma (MICROSOFT_LOGIN_ENABLED). Mientras tanto,
+                            {method === 'microsoft'
+                                ? ' no podrá entrar.'
+                                : ' solo podrá entrar con contraseña.'}
+                        </p>
+                    )}
+                    <InputError message={errors.login_method} />
+                </fieldset>
+            )}
+
+            {!isMe && method !== 'microsoft' && (
+                <div className="grid gap-2">
+                    <Label htmlFor="admin-password">
+                        {creating
+                            ? 'Contraseña inicial'
+                            : needsPassword
+                              ? 'Contraseña'
+                              : 'Nueva contraseña (opcional)'}
+                    </Label>
+                    <PasswordInput
+                        id="admin-password"
+                        name="password"
+                        required={needsPassword}
+                        autoComplete="new-password"
+                        placeholder={
+                            needsPassword
+                                ? undefined
+                                : 'Déjala vacía para no cambiarla'
+                        }
+                    />
+                    {creating && (
+                        <p className="text-xs text-muted-foreground">
+                            Compártela por un medio seguro.
+                        </p>
+                    )}
+                    <InputError message={errors.password} />
+                </div>
+            )}
+            {(isMe || method === 'microsoft') && (
+                <InputError message={errors.password} />
+            )}
         </>
     );
 }

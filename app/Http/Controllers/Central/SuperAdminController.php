@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Central;
 
+use App\Enums\LoginMethod;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\MicrosoftLogin;
 use App\Support\UserSessions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,6 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -28,7 +31,7 @@ use Inertia\Response;
  */
 class SuperAdminController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, MicrosoftLogin $microsoft): Response
     {
         $admins = User::query()
             ->orderBy('name')
@@ -38,24 +41,31 @@ class SuperAdminController extends Controller
                 'name' => $u->name,
                 'email' => $u->email,
                 'two_factor' => $u->two_factor_confirmed_at !== null,
+                'login_method' => $u->loginMethod()->value,
                 'created_at' => $u->created_at,
                 'is_me' => $u->is($request->user()),
             ]);
 
-        return Inertia::render('super-admins/index', ['admins' => $admins]);
+        return Inertia::render('super-admins/index', [
+            'admins' => $admins,
+            'loginMethods' => LoginMethod::options(),
+            'microsoftLogin' => $microsoft->enabled(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
+        $method = LoginMethod::tryFrom((string) ($data['login_method'] ?? '')) ?? LoginMethod::Both;
 
         $admin = new User([
             'name' => (string) $data['name'],
             'email' => (string) $data['email'],
-            'password' => (string) $data['password'],
+            // Solo con Microsoft: una contraseña aleatoria que nadie conoce.
+            'password' => filled($data['password'] ?? null) ? (string) $data['password'] : Str::password(40),
         ]);
         // Lo crea otro super administrador: no hace falta verificar el correo.
-        $admin->forceFill(['email_verified_at' => now()])->save();
+        $admin->forceFill(['email_verified_at' => now(), 'login_method' => $method])->save();
 
         Log::notice('Super administrador creado', ['id' => $admin->id, 'email' => $admin->email, 'por' => $request->user()->id]);
 
@@ -69,7 +79,28 @@ class SuperAdminController extends Controller
         $isMe = $superAdmin->is($request->user());
         $data = $this->validated($request, $superAdmin);
 
+        $current = $superAdmin->loginMethod();
+        $method = LoginMethod::tryFrom((string) ($data['login_method'] ?? '')) ?? $current;
+
+        // Nadie cambia su propia forma de ingreso: así no se queda por fuera.
+        if ($isMe && $method !== $current) {
+            throw ValidationException::withMessages([
+                'login_method' => 'No puedes cambiar tu propia forma de ingreso. Pídeselo a otro super administrador.',
+            ]);
+        }
+
+        // Si solo entraba con Microsoft, su contraseña es aleatoria: hay que darle una.
+        if (! $current->allowsPassword() && $method->allowsPassword() && blank($data['password'] ?? null)) {
+            throw ValidationException::withMessages([
+                'password' => 'Ponle una contraseña: hasta ahora solo entraba con Microsoft.',
+            ]);
+        }
+
+        // Pasar a «solo Microsoft» cierra las sesiones abiertas con contraseña.
+        $lostPassword = $current->allowsPassword() && ! $method->allowsPassword();
+
         $superAdmin->fill(['name' => (string) $data['name'], 'email' => (string) $data['email']]);
+        $superAdmin->forceFill(['login_method' => $method]);
 
         if ($superAdmin->isDirty('email')) {
             $superAdmin->forceFill(['email_verified_at' => now()]);
@@ -80,7 +111,12 @@ class SuperAdminController extends Controller
         // el celular o alguien más entró): se cierran sus sesiones y se quitan
         // su verificación en dos pasos y sus llaves de acceso, que deberá
         // configurar de nuevo. Así no queda una llave puesta por un intruso.
-        $newPassword = ! $isMe && filled($data['password'] ?? null) ? (string) $data['password'] : null;
+        $newPassword = ! $isMe && $method->allowsPassword() && filled($data['password'] ?? null) ? (string) $data['password'] : null;
+
+        if ($lostPassword) {
+            $superAdmin->password = Str::password(40);
+            $superAdmin->setRememberToken(Str::random(60));
+        }
 
         if ($newPassword !== null) {
             $superAdmin->password = $newPassword;
@@ -100,7 +136,7 @@ class SuperAdminController extends Controller
             }
         });
 
-        if ($newPassword !== null) {
+        if ($newPassword !== null || $lostPassword) {
             UserSessions::end($superAdmin);
         }
 
@@ -157,13 +193,19 @@ class SuperAdminController extends Controller
         return $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'string', 'email', 'max:150', Rule::unique('users', 'email')->ignore($admin)],
-            'password' => [$admin === null ? 'required' : 'nullable', 'string', Password::default()],
+            // Opcional para no romper formularios que aún no lo envían.
+            'login_method' => ['nullable', Rule::enum(LoginMethod::class)],
+            // Al crear es obligatoria, salvo si entra solo con Microsoft.
+            'password' => $admin === null
+                ? ['required_unless:login_method,microsoft', 'nullable', 'string', Password::default()]
+                : ['nullable', 'string', Password::default()],
         ], [
             'email.unique' => 'Ya hay un super administrador con este correo.',
         ], [
             'name' => 'nombre',
             'email' => 'correo electrónico',
             'password' => 'contraseña',
+            'login_method' => 'forma de ingreso',
         ]);
     }
 }

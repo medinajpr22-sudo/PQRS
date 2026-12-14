@@ -1,5 +1,5 @@
 # Portal PQRS con Docker
-#   cp .env.docker.example .env.docker   (y complétalo)
+#   cp docker/env.docker.example .env.docker   (y complétalo)
 #   docker compose up -d --build
 #   Panel central:   http://localhost:8080
 #   Empresas:        http://<subdominio>.localhost:8080

@@ -14,7 +14,7 @@ Datos que hay que conservar (volúmenes): `/var/www/html/storage` (adjuntos de c
 
 ```bash
 cd ~/Documentos/app-pqrs
-cp .env.docker.example .env.docker
+cp docker/env.docker.example .env.docker   # si aún no tienes .env.docker
 docker compose build
 docker compose run --rm --no-deps web php artisan key:generate --show   # pega el resultado en APP_KEY
 openssl rand -base64 32                                                  # → PASSKEYS_USER_HANDLE_SECRET
@@ -53,6 +53,12 @@ docker push <tuacr>.azurecr.io/app-pqrs:1.0.0
 - Variables: las de `.env.docker.example`, con `APP_URL=https://pqrs.tudominio.com`, `CENTRAL_DOMAINS=pqrs.tudominio.com`, `SESSION_SECURE_COOKIE=true`, `TRUSTED_PROXIES=*`. Los secretos (`APP_KEY`, `DB_PASSWORD`, `MICROSOFT_GRAPH_CLIENT_SECRET`, `PASSKEYS_USER_HANDLE_SECRET`) como *secrets* de Container Apps.
 - Si escalas `pqrs-web` a varias réplicas, deja `RUN_MIGRATIONS=true` solo en una revisión o corre la migración como *job*.
 
+## Iniciar sesión con Microsoft
+
+1. En Azure → Entra ID → *Registros de aplicaciones* → tu app → *Autenticación* → plataforma **Web**, agrega la URL de retorno `<APP_URL>/auth/microsoft/callback` (local: `http://localhost:8080/auth/microsoft/callback`; producción: `https://pqrs.tudominio.com/auth/microsoft/callback`). Una sola URL sirve para el panel central y todas las empresas.
+2. En `.env.docker`: `MICROSOFT_LOGIN_ENABLED=true` (usa `MICROSOFT_GRAPH_CLIENT_ID/SECRET/TENANT_ID` si no pones los `MICROSOFT_LOGIN_*`).
+3. `docker compose up -d` (recrea los contenedores con las variables nuevas).
+
 ## Actualizar
 
 ```bash
@@ -60,6 +66,8 @@ docker build -t <tuacr>.azurecr.io/app-pqrs:1.0.1 . && docker push <tuacr>.azure
 # Cambia la imagen de pqrs-web y pqrs-worker; web migra al arrancar.
 ```
 En local: `docker compose up -d --build`.
+
+Al arrancar, `web` corre solo `migrate` (base central) y `tenants:migrate` (una base por empresa), así que las tablas nuevas (encuestas, forma de ingreso de los super administradores…) se crean solas. No hace falta `npm install` ni `npm run build` en el servidor: la imagen ya trae el frontend compilado.
 
 ## Respaldos
 

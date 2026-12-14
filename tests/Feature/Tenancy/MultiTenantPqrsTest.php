@@ -1662,6 +1662,42 @@ test('the dashboard computes the on-time rate in the database', function () {
             ->where('stats.avg_response_days', 3));
 });
 
+test('the dashboard groups pqrsf by received month and separates compliments', function () {
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 15:00:00'));
+    $tenant = makeCompany('tendencia');
+    $admin = $tenant->run(fn () => User::first());
+
+    $tenant->run(function () {
+        $base = [
+            'status' => PqrsStatus::Radicada,
+            'requester_name' => 'X',
+            'requester_email' => 'x@example.com',
+            'subject' => 'S',
+            'description' => 'D',
+        ];
+
+        Pqrs::create([...$base, 'type' => 'felicitacion', 'radicado' => 'TEN-1', 'received_at' => '2026-12-02'])
+            ->forceFill(['created_at' => '2026-11-30 10:00:00'])->save();
+        Pqrs::create([...$base, 'type' => 'queja', 'radicado' => 'TEN-2', 'received_at' => '2026-12-07']);
+        Pqrs::create([...$base, 'type' => 'peticion', 'radicado' => 'TEN-3'])
+            ->forceFill(['created_at' => '2026-12-08 10:00:00'])->save();
+        Pqrs::create([...$base, 'type' => 'reclamo', 'radicado' => 'TEN-4', 'received_at' => '2026-11-30'])
+            ->forceFill(['created_at' => '2026-12-02 10:00:00'])->save();
+    });
+
+    $this->actingAs($admin)->get(portal($tenant, 'admin'))
+        ->assertInertia(fn ($page) => $page
+            ->where('stats.this_month', 3)
+            ->where('stats.previous_month', 1)
+            ->where('stats.compliments_this_month', 1)
+            ->where('monthlyTrend.10.month', '2026-11')
+            ->where('monthlyTrend.10.complaints', 1)
+            ->where('monthlyTrend.11.month', '2026-12')
+            ->where('monthlyTrend.11.total', 3)
+            ->where('monthlyTrend.11.compliments', 1)
+            ->where('monthlyTrend.11.other', 1));
+});
+
 test('deleting a company removes its database, files and pending emails', function () {
     $tenant = makeCompany('borrar');
     $database = $tenant->databaseName();
@@ -2190,6 +2226,121 @@ test('the super admin can sign in with microsoft', function () {
     $this->assertAuthenticatedAs($user);
 });
 
+test('super admins can be limited to microsoft or to their password', function () {
+    $me = User::factory()->create(['name' => 'Ana', 'email' => 'yo@plataforma.test']);
+    fakeMicrosoft('solo-ms@plataforma.test');
+    $asMe = fn () => $this->actingAs($me)->withSession(['auth.password_confirmed_at' => time()]);
+
+    // «Solo Microsoft»: no necesita contraseña.
+    $asMe()->post(route('super-admins.store'), [
+        'name' => 'Solo MS', 'email' => 'solo-ms@plataforma.test', 'login_method' => 'microsoft',
+    ])->assertSessionHasNoErrors();
+    // Las demás formas sí la piden.
+    $asMe()->post(route('super-admins.store'), [
+        'name' => 'Con clave', 'email' => 'clave@plataforma.test', 'login_method' => 'password',
+    ])->assertSessionHasErrors('password');
+    $asMe()->post(route('super-admins.store'), [
+        'name' => 'Con clave', 'email' => 'clave@plataforma.test', 'login_method' => 'password', 'password' => 'Clave-Segura-2026',
+    ])->assertSessionHasNoErrors();
+
+    $soloMs = User::where('email', 'solo-ms@plataforma.test')->sole();
+    $clave = User::where('email', 'clave@plataforma.test')->sole();
+    expect($soloMs->loginMethod())->toBe(\App\Enums\LoginMethod::Microsoft)
+        ->and($clave->loginMethod())->toBe(\App\Enums\LoginMethod::Password);
+
+    $asMe()->get(route('super-admins.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('microsoftLogin', true)
+            ->has('loginMethods', 3)
+            // Ana, Con clave, Solo MS.
+            ->where('admins.1.login_method', 'password')
+            ->where('admins.2.login_method', 'microsoft'));
+
+    // Nadie cambia su propia forma de ingreso.
+    $asMe()->put(route('super-admins.update', $me), [
+        'name' => $me->name, 'email' => $me->email, 'login_method' => 'microsoft',
+    ])->assertSessionHasErrors('login_method');
+
+    // «Solo contraseña» no entra con Microsoft.
+    $this->app['auth']->forgetGuards();
+    fakeMicrosoft('clave@plataforma.test');
+    [$state, $data] = microsoftState($this->get(route('microsoft.redirect')));
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get(route('microsoft.callback').'?code=abc&state='.urlencode($state))
+        ->assertRedirect(route('login'))
+        ->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    // «Solo Microsoft» no entra con contraseña (aunque la tuviera)…
+    $soloMs->forceFill(['password' => 'Clave-Vieja-2026'])->save();
+    $this->post(route('login.store'), ['email' => 'solo-ms@plataforma.test', 'password' => 'Clave-Vieja-2026'])
+        ->assertSessionHasErrors('email');
+    $this->assertGuest();
+
+    // …pero sí con Microsoft.
+    fakeMicrosoft('solo-ms@plataforma.test');
+    [$state, $data] = microsoftState($this->get(route('microsoft.redirect')));
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get(route('microsoft.callback').'?code=abc&state='.urlencode($state))
+        ->assertRedirect(route('dashboard'));
+    $this->assertAuthenticatedAs($soloMs);
+
+    // Confirma su identidad con Microsoft (no tiene contraseña que confirmar).
+    $this->withSession(['auth.password_confirmed_at' => 0])
+        ->get(route('password.confirm'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('microsoftConfirm', true)
+            ->where('passwordAllowed', false));
+    [$state, $data] = microsoftState($this->get(route('microsoft.confirm')));
+    expect($data['confirm'])->toBe($soloMs->id);
+    $this->withSession(['microsoft_login.nonce' => $data['nonce']])
+        ->get(route('microsoft.callback').'?code=abc&state='.urlencode($state))
+        ->assertRedirect();
+    expect(session('auth.password_confirmed_at'))->toBeGreaterThan(time() - 5);
+
+    // Para volver a darle contraseña hay que ponerle una.
+    $this->app['auth']->forgetGuards();
+    $asMe()->put(route('super-admins.update', $soloMs), [
+        'name' => 'Solo MS', 'email' => 'solo-ms@plataforma.test', 'login_method' => 'both',
+    ])->assertSessionHasErrors('password');
+    $asMe()->put(route('super-admins.update', $soloMs), [
+        'name' => 'Solo MS', 'email' => 'solo-ms@plataforma.test', 'login_method' => 'both', 'password' => 'Clave-Nueva-2026',
+    ])->assertSessionHasNoErrors();
+    expect($soloMs->fresh()->loginMethod())->toBe(\App\Enums\LoginMethod::Both);
+});
+
+test('the super admin downloads the monthly FO-127 report of a company', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('informe-central');
+    $superAdmin = User::factory()->create();
+
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+        'received_at' => '2026-11-10 08:00',
+    ]))->assertSessionHasNoErrors();
+
+    tenancy()->end();
+    $this->app['auth']->forgetGuards();
+    $url = route('tenants.reports.fo127', $tenant, false);
+
+    $response = $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get($url.'?month=2026-11');
+    $response->assertOk()->assertDownload('FO-127_NACIONAL_2026-11.xlsx');
+
+    $zip = new ZipArchive;
+    $zip->open($response->baseResponse->getFile()->getPathname());
+    expect(fo127Cell((string) $zip->getFromName('xl/worksheets/sheet1.xml'), 'B8'))->toBe('NEIVA');
+    $zip->close();
+    @unlink($response->baseResponse->getFile()->getPathname());
+
+    $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get($url."?month=2026-11&sede={$yopal->id}")
+        ->assertOk()
+        ->assertDownload('FO-127_YOPAL_2026-11.xlsx');
+    expect(tenancy()->initialized)->toBeFalse();
+});
+
 test('companies can have their own login background', function () {
     Storage::fake('public');
     $superAdmin = User::factory()->create();
@@ -2296,8 +2447,9 @@ test('the super admin creates and edits company users and sedes', function () {
         return $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()]);
     };
 
-    // Para habilitarle la contraseña hay que darle una.
-    $carlaUrl = route('tenants.users.update', ['tenant' => $tenant, 'user' => $carla->id]);
+    // Para habilitarle la contraseña hay que darle una. (Rutas relativas: tras
+    // pedir una página de la empresa, route() armaría la URL con su dominio.)
+    $carlaUrl = route('tenants.users.update', ['tenant' => $tenant, 'user' => $carla->id], false);
     $base = ['name' => 'Carla Agente', 'email' => 'carla@omega.test', 'role' => 'agente', 'sedes' => [$neiva->id], 'is_active' => true];
 
     $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password'])->assertSessionHasErrors('password');
@@ -2311,7 +2463,7 @@ test('the super admin creates and edits company users and sedes', function () {
         ->assertRedirect(route('tenant.admin.dashboard'));
 
     // El super administrador no puede dejar la empresa sin administrador activo.
-    $asSuperAdmin()->put(route('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id]), [
+    $asSuperAdmin()->put(route('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id], false), [
         'name' => 'Admin', 'email' => 'admin@omega.test', 'role' => 'admin', 'is_active' => false,
     ])->assertSessionHasErrors('role');
     expect(tenancy()->initialized)->toBeFalse()
@@ -3137,16 +3289,16 @@ test('the survey dashboard shows satisfaction, nps and the sede ranking', functi
             ->component('tenant/admin/surveys/index')
             ->where('kpis.total', 5)
             // 3 de 5 con Muy buena o Buena.
-            ->where('kpis.satisfaction', 60.0)
+            ->where('kpis.satisfaction', 60)
             // Promotores 2 (40 %) − detractores 2 (40 %).
             ->where('kpis.nps', 0)
-            ->where('kpis.rights', 80.0)
+            ->where('kpis.rights', 80)
             // (5 + 3 + 1 + 2) / 4: «No aplica» no cuenta.
             ->where('kpis.pharmacy', 2.75)
-            ->where('kpis.humanization', 5.0)
+            ->where('kpis.humanization', 5)
             ->where('distribution.0', ['value' => 5, 'count' => 1])
             ->where('ranking.0.name', 'Neiva')
-            ->where('ranking.0.satisfaction', 100.0)
+            ->where('ranking.0.satisfaction', 100)
             ->where('ranking.1.name', 'Yopal')
             ->where('ranking.1.satisfaction', 33.3)
             ->where('observations.0.text', 'Demora en la atención')
@@ -3156,7 +3308,7 @@ test('the survey dashboard shows satisfaction, nps and the sede ranking', functi
     $this->actingAs($admin)->get(portal($tenant, "admin/encuestas?from=2026-12-01&to=2026-12-10&sede={$yopal->id}&program=Hemodi%C3%A1lisis"))
         ->assertInertia(fn (Assert $page) => $page
             ->where('kpis.total', 2)
-            ->where('kpis.satisfaction', 50.0)
+            ->where('kpis.satisfaction', 50)
             // El ranking no se filtra por sede.
             ->has('ranking', 2));
 

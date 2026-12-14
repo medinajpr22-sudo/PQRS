@@ -37,8 +37,19 @@ class ReportController extends Controller
     {
         /** @var Tenant $tenant */
         $tenant = tenant();
-        $report = $this->report($request);
 
+        return self::fo127Download($tenant, $this->report($request), ['usuario' => $request->user()->id]);
+    }
+
+    /**
+     * Arma el Excel FO-127 y lo entrega. Lo usan el panel de la empresa y el
+     * panel central (super administrador). Debe llamarse con la base de la
+     * empresa activa.
+     *
+     * @param  array<string, mixed>  $who  Quién lo descarga (para el registro).
+     */
+    public static function fo127Download(Tenant $tenant, PqrsReport $report, array $who): BinaryFileResponse
+    {
         // Archivo temporal en una carpeta privada (tiene datos de pacientes).
         $dir = storage_path('app/private/informes');
         File::ensureDirectoryExists($dir, 0700);
@@ -52,7 +63,7 @@ class ReportController extends Controller
 
         Log::notice('Informe FO-127 descargado', [
             'empresa' => $tenant->id,
-            'usuario' => $request->user()->id,
+            ...$who,
             'mes' => $report->month->format('Y-m'),
             'sede' => $report->sedeId,
             'pqrsf' => $count,

@@ -1,5 +1,9 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import InputError from '@/components/input-error';
+import {
+    AuthDivider,
+    MicrosoftLoginButton,
+} from '@/components/microsoft-login-button';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -11,10 +15,29 @@ import {
 } from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyConfirmationController';
 import PasskeyVerify from '@/components/passkey-verify';
 
-export default function ConfirmPassword() {
+type Props = {
+    /** Puede confirmar con su cuenta de Microsoft. */
+    microsoftConfirm?: boolean;
+    /** Con «Solo Microsoft» no tiene contraseña. */
+    passwordAllowed?: boolean;
+};
+
+export default function ConfirmPassword({
+    microsoftConfirm = false,
+    passwordAllowed = true,
+}: Props) {
+    const { errors } = usePage<{ errors: Record<string, string> }>().props;
+
     return (
         <>
             <Head title="Confirmar contraseña" />
+
+            {microsoftConfirm && (
+                <>
+                    <MicrosoftLoginButton href="/auth/microsoft/confirmar" />
+                    <AuthDivider>o con llave de acceso{passwordAllowed ? ' o contraseña' : ''}</AuthDivider>
+                </>
+            )}
 
             <PasskeyVerify
                 routes={{
@@ -23,9 +46,14 @@ export default function ConfirmPassword() {
                 }}
                 label="Confirmar con llave de acceso"
                 loadingLabel="Confirmando…"
-                separator="O confirma con tu contraseña"
+                separator={passwordAllowed ? 'O confirma con tu contraseña' : ''}
             />
 
+            {!passwordAllowed && (
+                <InputError message={errors.password} className="mt-4" />
+            )}
+
+            {passwordAllowed && (
             <Form {...store.form()} resetOnSuccess={['password']}>
                 {({ processing, errors }) => (
                     <div className="space-y-6">
@@ -55,6 +83,7 @@ export default function ConfirmPassword() {
                     </div>
                 )}
             </Form>
+            )}
         </>
     );
 }

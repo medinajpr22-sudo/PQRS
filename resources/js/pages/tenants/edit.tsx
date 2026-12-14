@@ -4,6 +4,8 @@ import {
     ArrowUpRight,
     CalendarDays,
     ClipboardList,
+    Download,
+    FileSpreadsheet,
     Inbox,
     Palette,
     Settings2,
@@ -24,6 +26,16 @@ import { TenantAvatar } from '@/components/tenants/tenant-avatar';
 import { ThemeEditor } from '@/components/tenants/theme-editor';
 import type { FontOption } from '@/components/tenants/theme-editor';
 import { Button } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -60,7 +72,7 @@ type Props = {
     survey?: SurveyEditorProps | null;
 };
 
-type Tab = 'general' | 'users' | 'design' | 'form' | 'survey';
+type Tab = 'general' | 'users' | 'design' | 'form' | 'survey' | 'reports';
 
 const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'general', label: 'General', icon: Settings2 },
@@ -68,6 +80,7 @@ const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'design', label: 'Diseño del portal', icon: Palette },
     { key: 'form', label: 'Formulario PQRSF', icon: ClipboardList },
     { key: 'survey', label: 'Encuesta', icon: Smile },
+    { key: 'reports', label: 'Informes', icon: FileSpreadsheet },
 ];
 
 function initialTab(): Tab {
@@ -77,7 +90,7 @@ function initialTab(): Tab {
 
     const hash = window.location.hash.replace('#', '');
 
-    return (['general', 'users', 'design', 'form', 'survey'] as Tab[]).includes(hash as Tab)
+    return (['general', 'users', 'design', 'form', 'survey', 'reports'] as Tab[]).includes(hash as Tab)
         ? (hash as Tab)
         : 'general';
 }
@@ -237,6 +250,13 @@ export default function EditTenant({
                     />
                 )}
 
+                {tab === 'reports' && (
+                    <MonthlyReport
+                        tenantId={tenant.id}
+                        sedes={directory?.sedeOptions ?? []}
+                    />
+                )}
+
                 {tab === 'survey' &&
                     (survey ? (
                         <div className="grid gap-6 2xl:grid-cols-5">
@@ -285,3 +305,77 @@ EditTenant.layout = {
         { title: 'Empresas', href: tenants.index() },
     ],
 };
+
+/**
+ * Pestaña «Informes»: el super administrador descarga el informe mensual
+ * FO-127 de la empresa (nacional o de una sede).
+ */
+function MonthlyReport({
+    tenantId,
+    sedes,
+}: {
+    tenantId: string;
+    sedes: { value: number; label: string }[];
+}) {
+    const now = new Date();
+    const [month, setMonth] = useState(
+        `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+    );
+    const [sede, setSede] = useState('');
+
+    const href = tenants.reports.fo127.url(tenantId, {
+        query: { month, ...(sede !== '' ? { sede } : {}) },
+    });
+
+    return (
+        <Card className="max-w-2xl">
+            <CardHeader>
+                <CardTitle className="text-base">
+                    Informe mensual de PQRSF (FO-127)
+                </CardTitle>
+                <CardDescription>
+                    El mismo Excel que descarga el administrador de la empresa:
+                    registro consolidado e informe por sede de las PQRSF
+                    recibidas en el mes. Tiene datos de pacientes: guárdalo en
+                    un lugar seguro.
+                </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap items-end gap-4">
+                <div className="grid gap-2">
+                    <Label htmlFor="report-month">Mes</Label>
+                    <Input
+                        id="report-month"
+                        type="month"
+                        value={month}
+                        onChange={(e) => e.target.value && setMonth(e.target.value)}
+                        className="w-44"
+                    />
+                </div>
+                {sedes.length > 0 && (
+                    <div className="grid gap-2">
+                        <Label htmlFor="report-sede">Sede</Label>
+                        <NativeSelect
+                            id="report-sede"
+                            value={sede}
+                            onChange={(e) => setSede(e.target.value)}
+                            className="w-56"
+                        >
+                            <option value="">Todas (nacional)</option>
+                            {sedes.map((s) => (
+                                <option key={s.value} value={String(s.value)}>
+                                    {s.label}
+                                </option>
+                            ))}
+                        </NativeSelect>
+                    </div>
+                )}
+                <Button asChild>
+                    <a href={href}>
+                        <Download />
+                        Descargar Excel
+                    </a>
+                </Button>
+            </CardContent>
+        </Card>
+    );
+}

@@ -29,15 +29,18 @@ if [ "${DB_CONNECTION:-pgsql}" = "pgsql" ]; then
   done
 fi
 
-# Cachés con las variables de entorno del contenedor
-as_www "php artisan optimize:clear" >/dev/null
-as_www "php artisan optimize"
-
 ROLE="${CONTAINER_ROLE:-web}"
+
+# Borra cachés de una versión anterior. Con CACHE_STORE=database, en una
+# base nueva la tabla «cache» aún no existe: no es un error.
+as_www "php artisan optimize:clear" >/dev/null 2>&1 \
+  || as_www "php artisan config:clear && php artisan route:clear && php artisan view:clear" >/dev/null 2>&1 \
+  || true
 
 if [ "$ROLE" = "web" ]; then
   [ -L public/storage ] || as_www "php artisan storage:link" || true
 
+  # Primero las tablas (cache, sesiones, colas…) y después las cachés.
   if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
     echo "==> Migraciones…"
     as_www "php artisan migrate --force"
@@ -48,6 +51,9 @@ if [ "$ROLE" = "web" ]; then
     fi
   fi
 fi
+
+# Cachés con las variables de entorno del contenedor
+as_www "php artisan optimize"
 
 # Permite «docker run … app-pqrs php artisan algo»
 if [ "$#" -gt 0 ]; then

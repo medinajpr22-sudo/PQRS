@@ -8,6 +8,7 @@ use App\Http\Controllers\Central\TenantAdminController;
 use App\Http\Controllers\Central\TenantController;
 use App\Http\Controllers\Central\TenantFormController;
 use App\Http\Controllers\Central\TenantSedeController;
+use App\Http\Controllers\Central\TenantReportController;
 use App\Http\Controllers\Central\TenantStatusController;
 use App\Http\Controllers\Central\TenantSurveyController;
 use App\Http\Controllers\Central\TenantThemeController;
@@ -35,6 +36,10 @@ Route::middleware('central')->group(function () {
     Route::get('auth/microsoft/callback', [MicrosoftLoginController::class, 'callback'])
         ->middleware('throttle:login')
         ->name('microsoft.callback');
+    // Confirmar la identidad con Microsoft para las zonas protegidas.
+    Route::get('auth/microsoft/confirmar', [MicrosoftLoginController::class, 'confirm'])
+        ->middleware(['auth', 'throttle:login'])
+        ->name('microsoft.confirm');
 
     Route::middleware('auth')->group(function () {
         Route::get('dashboard', DashboardController::class)->name('dashboard');
@@ -55,6 +60,8 @@ Route::middleware('central')->group(function () {
             Route::post('empresas/{tenant}/diseno', [TenantThemeController::class, 'update'])->name('tenants.theme.update');
             Route::put('empresas/{tenant}/formulario', [TenantFormController::class, 'update'])->name('tenants.form.update');
             Route::put('empresas/{tenant}/encuesta', [TenantSurveyController::class, 'update'])->name('tenants.survey.update');
+            // Informe mensual FO-127 de la empresa.
+            Route::get('empresas/{tenant}/informes/fo-127', [TenantReportController::class, 'download'])->name('tenants.reports.fo127');
             Route::patch('empresas/{tenant}/estado', [TenantStatusController::class, 'update'])->name('tenants.status.update');
             Route::put('empresas/{tenant}/administradores/{admin}', [TenantAdminController::class, 'update'])
                 ->whereNumber('admin')

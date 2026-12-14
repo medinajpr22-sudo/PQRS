@@ -7,7 +7,7 @@ import {
     Inbox,
     Timer,
 } from 'lucide-react';
-import { BarList } from '@/components/pqrs/charts';
+import { BarList, MonthlyTrendChart } from '@/components/pqrs/charts';
 import { DueDate, DueLight } from '@/components/pqrs/due-date';
 import { PageHeader } from '@/components/pqrs/page-header';
 import { StatCard } from '@/components/pqrs/stat-card';
@@ -31,9 +31,18 @@ type Props = {
         overdue: number;
         due_soon: number;
         this_month: number;
+        previous_month: number;
+        compliments_this_month: number;
         on_time_rate: number | null;
         avg_response_days: number | null;
     };
+    monthlyTrend: {
+        month: string;
+        total: number;
+        complaints: number;
+        compliments: number;
+        other: number;
+    }[];
     byType: { key: string; label: string; total: number }[];
     byStatus: { key: PqrsStatus; label: string; total: number }[];
     bySede: {
@@ -52,7 +61,14 @@ export default function TenantDashboard({
     byStatus,
     bySede,
     urgent,
+    monthlyTrend,
 }: Props) {
+    const monthChange = stats.this_month - stats.previous_month;
+    const monthChangePercent =
+        stats.previous_month > 0
+            ? Math.round((monthChange / stats.previous_month) * 100)
+            : null;
+
     return (
         <>
             <Head title="Resumen" />
@@ -60,7 +76,7 @@ export default function TenantDashboard({
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
                     title="Resumen"
-                    description={`${formatNumber(stats.this_month)} solicitudes radicadas este mes · ${formatNumber(stats.total)} en total`}
+                    description="Indicadores de gestión y evolución de las PQRSF recibidas."
                     actions={
                         <Button asChild>
                             <Link href={admin.pqrs.index()}>
@@ -109,6 +125,66 @@ export default function TenantDashboard({
                         }
                         tone="success"
                     />
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-3">
+                    <Card className="lg:col-span-2">
+                        <CardHeader>
+                            <CardTitle>Comportamiento de las PQRSF</CardTitle>
+                            <CardDescription>
+                                Solicitudes recibidas por mes durante el último
+                                año. Compara quejas y reclamos, felicitaciones y
+                                otras solicitudes.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <MonthlyTrendChart data={monthlyTrend} />
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>Este mes</CardTitle>
+                            <CardDescription>
+                                Frente al mes anterior
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-5">
+                            <div>
+                                <p className="text-sm text-muted-foreground">
+                                    PQRSF recibidas
+                                </p>
+                                <p className="mt-1 text-3xl font-semibold tabular-nums">
+                                    {formatNumber(stats.this_month)}
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {stats.previous_month === 0 ? (
+                                        'Sin solicitudes el mes anterior'
+                                    ) : (
+                                        <>
+                                            {monthChange > 0 ? '+' : ''}
+                                            {formatNumber(monthChange)}
+                                            {monthChangePercent !== null
+                                                ? ` (${monthChangePercent > 0 ? '+' : ''}${monthChangePercent} %)`
+                                                : ''}
+                                            {' frente al mes anterior'}
+                                        </>
+                                    )}
+                                </p>
+                            </div>
+                            <div className="border-t pt-4">
+                                <p className="text-sm text-muted-foreground">
+                                    Felicitaciones recibidas
+                                </p>
+                                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                                    {formatNumber(stats.compliments_this_month)}
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Incluidas en el total mensual
+                                </p>
+                            </div>
+                        </CardContent>
+                    </Card>
                 </div>
 
                 <div className="grid gap-4 lg:grid-cols-3">

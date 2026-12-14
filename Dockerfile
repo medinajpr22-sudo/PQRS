@@ -6,7 +6,8 @@
 #  (variable CONTAINER_ROLE=web | worker | scheduler).
 # ==========================================================================
 
-ARG PHP_VERSION=8.4
+# La misma versión con la que se desarrolla (PHP 8.5).
+ARG PHP_VERSION=8.5
 
 # --------------------------------------------------------------------------
 # Base: PHP-FPM + extensiones que necesita la app
@@ -14,7 +15,9 @@ ARG PHP_VERSION=8.4
 FROM php:${PHP_VERSION}-fpm-bookworm AS base
 
 COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions pdo_pgsql pgsql intl zip bcmath gd opcache pcntl \
+# OPcache viene incluido desde PHP 8.5; antes hay que instalarlo.
+RUN install-php-extensions pdo_pgsql pgsql intl zip bcmath gd pcntl \
+      $(php -r 'echo PHP_VERSION_ID < 80500 ? "opcache" : "";') \
  && apt-get update \
  && apt-get install -y --no-install-recommends unzip git curl \
  && rm -rf /var/lib/apt/lists/*

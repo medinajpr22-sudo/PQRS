@@ -270,6 +270,8 @@ export type SuperAdmin = {
     name: string;
     email: string;
     two_factor: boolean;
+    /** Contraseña, Microsoft o ambas. */
+    login_method?: LoginMethod;
     created_at: string;
     is_me: boolean;
 };

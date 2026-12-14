@@ -40,6 +40,9 @@ class DashboardController extends Controller
         $avgSeconds = $respondedCount > 0
             ? (float) (clone $responded)->selectRaw(self::secondsToRespondSql($responded->getModel()->getConnection()->getDriverName()))->value('seconds')
             : null;
+        $monthlyTrend = self::monthlyTrend($visible);
+        $currentMonth = $monthlyTrend[array_key_last($monthlyTrend)];
+        $previousMonth = $monthlyTrend[count($monthlyTrend) - 2];
 
         $byType = $visible()->selectRaw('type, count(*) as total')->groupBy('type')->pluck('total', 'type');
         $byStatus = $visible()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
@@ -52,10 +55,13 @@ class DashboardController extends Controller
                 // Vencen de aquí al final del tercer día (los plazos vencen a las 23:59).
                 // «Por vencer» depende del plazo de cada una (ver Sla::warnAt).
                 'due_soon' => $visible()->whereDueState(Pqrs::DUE_SOON)->count(),
-                'this_month' => $visible()->where('created_at', '>=', now()->startOfMonth())->count(),
+                'this_month' => $currentMonth['total'],
+                'previous_month' => $previousMonth['total'],
+                'compliments_this_month' => $currentMonth['compliments'],
                 'on_time_rate' => $respondedCount > 0 ? round($onTime / $respondedCount * 100) : null,
                 'avg_response_days' => $avgSeconds !== null ? round($avgSeconds / 86400, 1) : null,
             ],
+            'monthlyTrend' => $monthlyTrend,
             'byType' => $types->map(fn ($t) => [
                 'key' => $t['key'],
                 'label' => $t['label'],
@@ -76,6 +82,63 @@ class DashboardController extends Controller
                 ->get()
                 ->map(fn (Pqrs $p) => PqrsController::listItem($p, $types)),
         ]);
+    }
+
+    /**
+     * Actividad recibida por mes durante los últimos 12 meses.
+     *
+     * @param  callable(): Builder<Pqrs>  $visible
+     * @return list<array{month: string, total: int, complaints: int, compliments: int, other: int}>
+     */
+    private static function monthlyTrend(callable $visible): array
+    {
+        $start = now()->startOfMonth()->subMonths(11);
+        $end = now()->endOfMonth();
+        $driver = (new Pqrs)->getConnection()->getDriverName();
+        $monthExpression = match ($driver) {
+            'pgsql' => "to_char(date_trunc('month', coalesce(received_at, created_at)), 'YYYY-MM')",
+            'mysql', 'mariadb' => "date_format(coalesce(received_at, created_at), '%Y-%m')",
+            default => "strftime('%Y-%m', coalesce(received_at, created_at))",
+        };
+
+        $months = [];
+        for ($index = 0; $index < 12; $index++) {
+            $month = $start->copy()->addMonths($index)->format('Y-m');
+            $months[$month] = [
+                'month' => $month,
+                'total' => 0,
+                'complaints' => 0,
+                'compliments' => 0,
+                'other' => 0,
+            ];
+        }
+
+        $visible()
+            ->where(fn ($query) => $query
+                ->whereBetween('received_at', [$start, $end])
+                ->orWhere(fn ($query) => $query
+                    ->whereNull('received_at')
+                    ->whereBetween('created_at', [$start, $end])))
+            ->selectRaw("{$monthExpression} as month, type, count(*) as total")
+            ->groupByRaw("{$monthExpression}, type")
+            ->orderBy('month')
+            ->get()
+            ->each(function ($row) use (&$months) {
+                if (! isset($months[$row->month])) {
+                    return;
+                }
+
+                $total = (int) $row->total;
+                $months[$row->month]['total'] += $total;
+                $category = match ($row->type) {
+                    'queja', 'reclamo' => 'complaints',
+                    'felicitacion' => 'compliments',
+                    default => 'other',
+                };
+                $months[$row->month][$category] += $total;
+            });
+
+        return array_values($months);
     }
 
     /**

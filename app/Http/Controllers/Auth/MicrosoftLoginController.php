@@ -23,6 +23,10 @@ class MicrosoftLoginController extends Controller
 {
     public const NO_ACCOUNT = 'Tu cuenta de Microsoft no tiene acceso a esta plataforma. Pide a un administrador que te cree un usuario con ese mismo correo.';
 
+    public const MICROSOFT_NOT_ALLOWED = 'Tu usuario no tiene habilitado el ingreso con Microsoft. Entra con tu correo y contraseña o pide a otro super administrador que lo habilite.';
+
+    public const PASSWORD_NOT_ALLOWED = 'Tu usuario entra solo con Microsoft: usa el botón «Iniciar sesión con Microsoft».';
+
     public const FAILED = 'No pudimos iniciar sesión con Microsoft. Inténtalo de nuevo o entra con tu correo y contraseña.';
 
     public function redirect(Request $request, MicrosoftLogin $microsoft): RedirectResponse
@@ -35,6 +39,25 @@ class MicrosoftLoginController extends Controller
         return redirect()->away($microsoft->authorizeUrl([
             'target' => 'central',
             'nonce' => $nonce,
+        ]));
+    }
+
+    /**
+     * Confirmar la identidad con Microsoft (en lugar de la contraseña) para
+     * entrar a las zonas protegidas del panel central. Sirve sobre todo a
+     * los super administradores con «Solo Microsoft».
+     */
+    public function confirm(Request $request, MicrosoftLogin $microsoft): RedirectResponse
+    {
+        abort_unless($microsoft->enabled() && $request->user()->loginMethod()->allowsMicrosoft(), 404);
+
+        $nonce = Str::random(40);
+        $request->session()->put('microsoft_login.nonce', $nonce);
+
+        return redirect()->away($microsoft->authorizeUrl([
+            'target' => 'central',
+            'nonce' => $nonce,
+            'confirm' => $request->user()->getKey(),
         ]));
     }
 
@@ -78,6 +101,24 @@ class MicrosoftLoginController extends Controller
             Log::notice('Inicio con Microsoft sin usuario (panel central)', ['correo' => $email]);
 
             return $failed(self::NO_ACCOUNT);
+        }
+
+        // Super administrador con «Solo contraseña».
+        if (! $user->loginMethod()->allowsMicrosoft()) {
+            return $failed(self::MICROSOFT_NOT_ALLOWED);
+        }
+
+        // Confirmación de identidad: debe ser la misma persona que ya está adentro.
+        if (isset($state['confirm'])) {
+            if ($request->user() === null || $request->user()->getKey() !== $user->getKey() || (int) $state['confirm'] !== $user->getKey()) {
+                return to_route('password.confirm')->withErrors([
+                    'password' => 'Esa cuenta de Microsoft no es la tuya. Elige la cuenta con la que entraste.',
+                ]);
+            }
+
+            $request->session()->put('auth.password_confirmed_at', time());
+
+            return redirect()->intended(route('dashboard'));
         }
 
         Auth::login($user);
