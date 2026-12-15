@@ -5,32 +5,36 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
+/**
+ * Datos iniciales de la base central. No trae ningún usuario por defecto:
+ * un correo o una contraseña escritos en el código terminan siendo una
+ * puerta abierta en producción.
+ *
+ * El primer super administrador se crea con:
+ *
+ *     php artisan pqrs:super-admin
+ *
+ * (pide la contraseña sin mostrarla y no la deja guardada en ningún lado).
+ *
+ * Opcional, para un despliegue automático: si PQRS_SUPER_ADMIN_EMAIL y
+ * PQRS_SUPER_ADMIN_PASSWORD están en el .env, lo crea con esos datos. Si ese
+ * correo ya existe, no le toca la contraseña. Después de entrar, borra
+ * PQRS_SUPER_ADMIN_PASSWORD del .env.
+ */
 class DatabaseSeeder extends Seeder
 {
-    /**
-     * Datos iniciales de la base de datos central: solo el super
-     * administrador. Las empresas se crean desde el panel central.
-     *
-     * Toma PQRS_SUPER_ADMIN_EMAIL y PQRS_SUPER_ADMIN_PASSWORD del .env
-     * (config/pqrs.php → super_admin). En local, si no hay contraseña,
-     * usa una por defecto y la muestra en la consola.
-     */
     public function run(): void
     {
-        $email = (string) config('pqrs.super_admin.email', 'admin@pqrs.test');
-        $password = config('pqrs.super_admin.password');
+        $email = mb_strtolower(trim((string) config('pqrs.super_admin.email')));
+        $password = (string) config('pqrs.super_admin.password');
 
-        if (blank($password)) {
-            if (app()->isProduction()) {
-                $this->command?->error('Define PQRS_SUPER_ADMIN_PASSWORD en el .env para crear el super administrador.');
+        if ($email === '' || $password === '') {
+            $this->command?->info('Sin super administrador en el .env. Créalo con: php artisan pqrs:super-admin');
 
-                return;
-            }
-
-            $password = 'Pqrs.Local2026*';
+            return;
         }
 
-        $user = User::updateOrCreate(
+        $user = User::firstOrCreate(
             ['email' => $email],
             [
                 'name' => 'Super Administrador',
@@ -39,8 +43,8 @@ class DatabaseSeeder extends Seeder
             ],
         );
 
-        $this->command?->info(app()->isProduction()
-            ? "Super administrador listo: {$user->email}"
-            : "Super administrador listo: {$user->email} / {$password}");
+        $this->command?->info($user->wasRecentlyCreated
+            ? "Super administrador creado: {$user->email}. Borra PQRS_SUPER_ADMIN_PASSWORD del .env."
+            : "El super administrador {$user->email} ya existía: no se cambió su contraseña.");
     }
 }

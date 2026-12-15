@@ -1,0 +1,22 @@
+# Acceso a PostgreSQL desde tu PC (DBeaver, pgAdmin) SIN abrir la base a
+# internet. Publica el puerto solo en 127.0.0.1 del servidor y se entra con
+# un túnel SSH:
+#
+#   En el servidor (mientras lo necesites):
+#     docker compose -f docker-compose.yml -f docker-compose.dbadmin.yml up -d db
+#   En tu PC:
+#     ssh -N -L 5433:127.0.0.1:5433 tu-usuario@tu-servidor
+#     → DBeaver: localhost:5433, base pqrs, usuario de la app
+#   Al terminar, en el servidor:
+#     docker compose up -d db      (vuelve a quedar sin puerto)
+services:
+  db:
+    networks:
+      - backend
+      - dbadmin
+    ports:
+      - "127.0.0.1:${PQRS_DB_ADMIN_PORT:-5433}:5432"
+
+networks:
+  # Una red interna no puede publicar puertos: esta solo existe para el túnel.
+  dbadmin:

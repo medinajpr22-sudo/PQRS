@@ -1,0 +1,49 @@
+# PostgreSQL en OTRO servidor, alcanzado por un túnel SSH cifrado.
+# La base nunca se publica en internet: en su servidor escucha solo en
+# 127.0.0.1 y la app llega a ella por SSH con una llave que solo sirve para
+# ese reenvío. Instrucciones: deploy/PRODUCCION.md → «Base en otro servidor».
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tunel.yml up -d --build
+#   (o pon COMPOSE_FILE=docker-compose.yml:docker-compose.tunel.yml en el
+#    archivo .env junto al compose y usa «docker compose up -d» a secas)
+#
+# En .env.docker: DB_HOST=db-tunnel, DB_PORT=5432 y las variables TUNNEL_*.
+# Requiere Docker Compose 2.24 o más nuevo (por «!override»).
+services:
+  db:
+    # Sin base local: este servicio no arranca.
+    profiles: ["base-local"]
+
+  db-tunnel:
+    build:
+      context: docker/db-tunnel
+    env_file: .env.docker
+    volumes:
+      # id_ed25519 (llave privada) y known_hosts (huella del servidor).
+      - ./docker/db-tunnel/keys:/keys:ro
+    networks:
+      - public
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5432"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  web:
+    depends_on: !override
+      db-tunnel:
+        condition: service_healthy
+
+  worker:
+    depends_on: !override
+      web:
+        condition: service_healthy

@@ -54,3 +54,7 @@ yarn-error.log
 
 # Docker
 .env.docker
+# Llaves del túnel a PostgreSQL y respaldos
+/docker/db-tunnel/keys/*
+!/docker/db-tunnel/keys/LEEME.md
+/backups

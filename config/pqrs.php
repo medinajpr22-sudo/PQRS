@@ -24,7 +24,7 @@ return [
     |
     */
     'super_admin' => [
-        'email' => env('PQRS_SUPER_ADMIN_EMAIL', 'admin@pqrs.test'),
+        'email' => env('PQRS_SUPER_ADMIN_EMAIL'),
         'password' => env('PQRS_SUPER_ADMIN_PASSWORD'),
     ],
 

@@ -28,6 +28,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -1730,14 +1731,57 @@ test('deleting a company removes its database, files and pending emails', functi
         ->and(DB::table('jobs')->pluck('payload')->all())->toBe([json_encode(['uuid' => 'otra', 'tenant_id' => 'otra'])]);
 });
 
-test('the seeder never creates the super admin with the known password in production', function () {
-    app()->instance('env', 'production');
+test('the seeder has no built-in super admin and never overwrites one', function () {
+    // Sin correo y contraseña en el .env no crea a nadie (ni en local).
+    config(['pqrs.super_admin' => ['email' => null, 'password' => null]]);
     app(DatabaseSeeder::class)->run();
+    expect(User::count())->toBe(0);
+
+    config(['pqrs.super_admin' => ['email' => 'jefe@plataforma.test', 'password' => null]]);
+    app(DatabaseSeeder::class)->run();
+    expect(User::count())->toBe(0);
+
+    config(['pqrs.super_admin' => ['email' => 'jefe@plataforma.test', 'password' => 'Una-Clave-Segura-2026']]);
+    app(DatabaseSeeder::class)->run();
+    $jefe = User::where('email', 'jefe@plataforma.test')->sole();
+
+    // Volver a sembrar no le cambia la contraseña.
+    config(['pqrs.super_admin.password' => 'Otra-Clave-Distinta-2026']);
+    app(DatabaseSeeder::class)->run();
+    expect(Hash::check('Una-Clave-Segura-2026', $jefe->fresh()->password))->toBeTrue();
+});
+
+test('the super admin command asks for a strong password and never prints it', function () {
+    $this->artisan('pqrs:super-admin')
+        ->expectsQuestion('Nombre', 'Yoni')
+        ->expectsQuestion('Correo', 'Yoni@Plataforma.test')
+        ->expectsQuestion('Contraseña (no se muestra)', 'corta')
+        ->expectsOutputToContain('contraseña')
+        ->assertFailed();
+    expect(User::count())->toBe(0);
+
+    $this->artisan('pqrs:super-admin')
+        ->expectsQuestion('Nombre', 'Yoni')
+        ->expectsQuestion('Correo', 'Yoni@Plataforma.test')
+        ->expectsQuestion('Contraseña (no se muestra)', 'Clave-Segura-Larga-2026')
+        ->expectsQuestion('Repite la contraseña', 'Clave-Segura-Larga-2026')
+        ->doesntExpectOutputToContain('Clave-Segura-Larga-2026')
+        ->assertSuccessful();
+
+    $yoni = User::where('email', 'yoni@plataforma.test')->sole();
+    expect(Hash::check('Clave-Segura-Larga-2026', $yoni->password))->toBeTrue();
+
+    // Quita al de prueba que dejó el seeder viejo.
+    User::factory()->create(['email' => 'admin@pqrs.test']);
+    $this->artisan('pqrs:super-admin', ['--quitar' => 'admin@pqrs.test'])
+        ->expectsConfirmation('¿Eliminar al super administrador admin@pqrs.test?', 'yes')
+        ->assertSuccessful();
     expect(User::where('email', 'admin@pqrs.test')->exists())->toBeFalse();
 
-    config(['pqrs.super_admin.password' => 'Una-Clave-Segura-2026']);
-    app(DatabaseSeeder::class)->run();
-    expect(User::where('email', 'admin@pqrs.test')->exists())->toBeTrue();
+    // Nunca deja la plataforma sin super administradores.
+    $this->artisan('pqrs:super-admin', ['--quitar' => 'yoni@plataforma.test'])
+        ->expectsOutputToContain('último')
+        ->assertFailed();
 });
 
 test('emails go out at the mailbox pace, say they are automatic and replies go to the company', function () {

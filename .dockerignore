@@ -31,3 +31,9 @@ database/tenant_*
 resources/js/actions
 resources/js/routes
 resources/js/wayfinder
+# Secretos y datos que nunca deben quedar dentro de la imagen
+docker/db-tunnel
+backups
+**/*.pem
+**/*.key
+**/id_ed25519*

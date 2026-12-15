@@ -1,5 +1,7 @@
 # Portal PQRS con Docker
 
+> **Para publicar en un servidor propio sigue [PRODUCCION.md](PRODUCCION.md)** (HTTPS, cortafuegos, base sin puertos, túneles SSH, respaldos y super administrador).
+
 Una sola imagen (`Dockerfile`) sirve para todo; el papel lo define `CONTAINER_ROLE`:
 
 | Rol | Qué corre | Notas |
@@ -18,9 +20,10 @@ cp docker/env.docker.example .env.docker   # si aún no tienes .env.docker
 docker compose build
 docker compose run --rm --no-deps web php artisan key:generate --show   # pega el resultado en APP_KEY
 openssl rand -base64 32                                                  # → PASSKEYS_USER_HANDLE_SECRET
-nano .env.docker        # contraseñas, correo, super admin
+nano .env.docker        # contraseñas y correo (en local: SESSION_SECURE_COOKIE=false, APP_URL=http://localhost:8080, CENTRAL_DOMAINS=localhost)
 docker compose up -d
 docker compose logs -f web
+docker compose exec web php artisan pqrs:super-admin   # tu usuario (no hay uno por defecto)
 ```
 
 - Panel central: <http://localhost:8080>

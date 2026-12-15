@@ -1,11 +1,30 @@
 # Portal PQRS con Docker
-#   cp docker/env.docker.example .env.docker   (y complétalo)
+#   cp docker/env.docker.example .env.docker   (y complétalo)   chmod 600 .env.docker
 #   docker compose up -d --build
 #   Panel central:   http://localhost:8080
 #   Empresas:        http://<subdominio>.localhost:8080
+#
+# Seguridad de la red:
+#   - La web solo escucha en 127.0.0.1 del servidor: al público se llega por el
+#     proxy con HTTPS (nginx/Caddy del servidor). Ver deploy/PRODUCCION.md.
+#   - PostgreSQL está en una red interna: sin puerto publicado y sin salida a
+#     internet. Solo la web y el worker lo ven.
+#   - Para administrar la base desde tu PC: túnel SSH (docker-compose.dbadmin.yml).
+#   - Base en otro servidor: túnel SSH cifrado (docker-compose.tunel.yml).
 name: app-pqrs
 
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+  restart: unless-stopped
+
 x-app: &app
+  <<: *hardening
   image: ${PQRS_IMAGE:-app-pqrs:latest}
   build:
     context: .
@@ -13,10 +32,12 @@ x-app: &app
   env_file: .env.docker
   volumes:
     - pqrs-storage:/var/www/html/storage
+  networks:
+    - public
+    - backend
   depends_on:
     db:
       condition: service_healthy
-  restart: unless-stopped
 
 services:
   web:
@@ -25,7 +46,9 @@ services:
       CONTAINER_ROLE: web
       RUN_MIGRATIONS: "true"
     ports:
-      - "${PQRS_PORT:-8080}:8080"
+      # 127.0.0.1: solo el proxy del mismo servidor llega aquí. Para probar
+      # desde otro equipo de la red: PQRS_BIND=0.0.0.0 (nunca en producción).
+      - "${PQRS_BIND:-127.0.0.1}:${PQRS_PORT:-8080}:8080"
 
   worker:
     <<: *app
@@ -37,20 +60,32 @@ services:
         condition: service_healthy
 
   db:
+    <<: *hardening
     image: postgres:17-alpine
-    # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB salen de .env.docker.
-    # Ese usuario es dueño del clúster: puede crear una base por empresa.
+    # POSTGRES_* (dueño del servidor) y DB_* (usuario de la app, sin
+    # superusuario: solo puede crear bases de empresas) salen de .env.docker.
     env_file: .env.docker
     environment:
       TZ: America/Bogota
     volumes:
       - pqrs-db:/var/lib/postgresql/data
+      # Solo corre la primera vez (volumen vacío): crea el usuario de la app.
+      - ./docker/postgres/10-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    networks:
+      - backend
+    shm_size: 256mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 20
-    restart: unless-stopped
+
+networks:
+  # Salida a internet (correo por Microsoft Graph, inicio con Microsoft).
+  public:
+  # Solo entre contenedores: la base no tiene puertos ni internet.
+  backend:
+    internal: true
 
 volumes:
   pqrs-storage:   # adjuntos de cada empresa (storage/tenant*) — respaldar
