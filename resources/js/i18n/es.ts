@@ -190,6 +190,9 @@ const es = {
     'survey.thanks.title': '¡Gracias!',
     'survey.thanks.again': 'Responder otra encuesta',
     'survey.thanks.home': 'Ir al inicio',
+    'footer.rights': 'Todos los derechos reservados.',
+    'footer.social': 'Redes sociales',
+    'inst.track.title': '¿Ya radicaste tu solicitud?',
 } as const;
 
 export default es;

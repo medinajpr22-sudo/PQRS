@@ -176,6 +176,8 @@ class PqrsController extends Controller
                 ->values(),
             'sedes' => Sede::active()->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name]),
+            // Plantillas de respuesta rápida de la empresa («Ayuda a redactar»).
+            'companyTemplates' => \App\Support\CompanyMessages::for($tenant)['templates'],
         ]);
     }
 

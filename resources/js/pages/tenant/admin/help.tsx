@@ -55,7 +55,6 @@ export default function HelpDesk({ helpDeskUrl, company, portalUrl }: Props) {
     const { auth } = usePage().props;
     const [copied, setCopied] = useState(false);
     const host = helpDeskUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    const isAgent = auth.user.role === 'agente';
 
     const details = [
         `Empresa: ${company}`,
@@ -136,13 +135,11 @@ export default function HelpDesk({ helpDeskUrl, company, portalUrl }: Props) {
                                     </li>
                                 ))}
                             </ul>
-                            {isAgent && (
-                                <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                                    Para crear usuarios o cambiar tus sedes,
-                                    habla con el administrador de tu empresa: se
-                                    hace desde el panel, sin ticket.
-                                </p>
-                            )}
+                            <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                                Los usuarios, las sedes y los correos y
+                                plantillas los administra la mesa de ayuda:
+                                pídelos con un ticket.
+                            </p>
                         </CardContent>
                     </Card>
 

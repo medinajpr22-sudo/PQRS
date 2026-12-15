@@ -13,27 +13,43 @@ use Throwable;
 
 class TenantThemeController extends Controller
 {
+    /** Valores que calcula Tenant::resolvedTheme(): no se guardan. */
+    public const COMPUTED = ['logo_url', 'icon_url', 'login_image_url', 'hero_image_url', 'font_family', 'font_url', 'text_scale'];
+
     public function update(UpdateTenantThemeRequest $request, Tenant $tenant): RedirectResponse
     {
-        $data = $request->safe()->except(['logo', 'remove_logo', 'icon', 'remove_icon', 'login_image', 'remove_login_image']);
+        $data = $request->safe()->except(['logo', 'remove_logo', 'icon', 'remove_icon', 'login_image', 'remove_login_image', 'hero_image', 'remove_hero_image']);
         $theme = $tenant->resolvedTheme();
         $old = [
             'logo' => $theme['logo_path'],
             'icon' => $theme['icon_path'] ?? null,
             'login_image' => $theme['login_image_path'] ?? null,
+            'hero_image' => $theme['hero_image_path'] ?? null,
         ];
+
+        if (array_key_exists('show_response_time', $data)) {
+            $data['show_response_time'] = filter_var($data['show_response_time'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        if (array_key_exists('social', $data)) {
+            $data['social'] = collect($theme['social'])
+                ->map(fn (string $url, string $network) => array_key_exists($network, $data['social'])
+                    ? trim((string) $data['social'][$network])
+                    : $url)
+                ->all();
+        }
         $new = [];
 
         // Primero se guardan los archivos nuevos y el diseño; los viejos se
         // borran solo al final. Si algo falla a mitad de camino, el portal
         // sigue mostrando la imagen anterior (y no queda un archivo suelto).
         try {
-            foreach (['logo', 'icon', 'login_image'] as $field) {
+            foreach (['logo', 'icon', 'login_image', 'hero_image'] as $field) {
                 $new[$field] = $this->newImagePath($request, $tenant, $field, $old[$field]);
             }
 
             $tenant->theme = [
-                ...collect($theme)->except(['logo_url', 'icon_url', 'login_image_url', 'font_family', 'font_url'])->all(),
+                ...collect($theme)->except(self::COMPUTED)->all(),
                 ...$data,
                 'footer_text' => $data['footer_text'] ?? '',
                 'website_url' => $data['website_url'] ?? '',
@@ -44,6 +60,8 @@ class TenantThemeController extends Controller
                 'icon_path' => $new['icon'],
                 // Fondo del inicio de sesión del panel (si no hay, la imagen de la plataforma).
                 'login_image_path' => $new['login_image'],
+                // Foto grande del inicio (plantilla «Institucional»).
+                'hero_image_path' => $new['hero_image'],
             ];
             $tenant->save();
         } catch (Throwable $e) {

@@ -23,9 +23,17 @@ class ReportController extends Controller
     public function index(Request $request): Response
     {
         $report = $this->report($request);
+        /** @var Tenant $tenant */
+        $tenant = tenant();
 
         return Inertia::render('tenant/admin/reports', [
             'month' => $report->month->format('Y-m'),
+            'filters' => [
+                'type' => $report->filters['type'] ?? '',
+                'channel' => $report->filters['channel'] ?? '',
+                'anonymous' => $report->filters['anonymous'] ?? '',
+            ],
+            'filterOptions' => PqrsReport::filterOptions($tenant->resolvedFormSchema()['types'] ?? []),
             'monthLabel' => $report->month->locale('es')->translatedFormat('F \d\e Y'),
             'sede' => $report->sedeId !== null ? (string) $report->sedeId : '',
             'sedes' => PqrsReport::sedeOptions($request->user()),
@@ -66,6 +74,7 @@ class ReportController extends Controller
             ...$who,
             'mes' => $report->month->format('Y-m'),
             'sede' => $report->sedeId,
+            'filtros' => $report->filters,
             'pqrsf' => $count,
         ]);
 
@@ -93,6 +102,7 @@ class ReportController extends Controller
             PqrsReport::monthFrom(is_string($m = $request->query('month')) ? $m : null),
             $user,
             $sedeId,
+            PqrsReport::filtersFrom($request->query()),
         );
     }
 }

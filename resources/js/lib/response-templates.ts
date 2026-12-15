@@ -7,7 +7,19 @@ import { formatLetterDate } from '@/lib/format';
  * escribir. No es una IA: son textos fijos pensados para PQRSF de salud.
  */
 
-export type TemplateId = 'formal' | 'apology' | 'thanks';
+/** Las de la plataforma o el id de una plantilla de la empresa («c_…»). */
+export type TemplateId = 'formal' | 'apology' | 'thanks' | (string & {});
+
+/** Plantilla de respuesta rápida guardada por la empresa. */
+export type CompanyTemplate = {
+    id: string;
+    title: string;
+    description: string;
+    /** Tipos de solicitud para los que se sugiere (vacío: ninguno). */
+    types: string[];
+    /** Con variables {nombre}, {radicado}… y [textos por completar]. */
+    body: string;
+};
 
 export type TemplateContext = {
     requesterName: string;
@@ -29,6 +41,8 @@ export type ResponseTemplate = {
     body: string;
     /** Los textos entre corchetes que faltan por completar. */
     placeholders: string[];
+    /** Plantilla escrita por la empresa (no de la plataforma). */
+    company?: boolean;
 };
 
 /** Partículas que van en minúscula al arreglar un nombre escrito en mayúsculas. */
@@ -59,7 +73,17 @@ export function displayName(name: string): string {
 /**
  * La plantilla que mejor encaja con el tipo de solicitud.
  */
-export function suggestedTemplate(type: string): TemplateId {
+export function suggestedTemplate(
+    type: string,
+    company: CompanyTemplate[] = [],
+): TemplateId {
+    // Primero, una plantilla de la empresa pensada para ese tipo.
+    const own = company.find((t) => t.types.includes(type));
+
+    if (own) {
+        return own.id;
+    }
+
     if (type === 'queja' || type === 'reclamo') {
         return 'apology';
     }
@@ -83,7 +107,30 @@ function thanksMiddle(type: string): string {
     return '[Escriba aquí la respuesta.]';
 }
 
-export function responseTemplates(ctx: TemplateContext): ResponseTemplate[] {
+/**
+ * Llena las variables de una plantilla de la empresa ({nombre}, {radicado},
+ * {fecha}, {tipo}, {asunto}, {empresa}, {funcionario}); las demás se dejan.
+ */
+export function fillVariables(text: string, ctx: TemplateContext): string {
+    const values: Record<string, string> = {
+        nombre: displayName(ctx.requesterName),
+        radicado: ctx.radicado,
+        fecha: formatLetterDate(ctx.filedAt),
+        tipo: ctx.typeLabel.toLocaleLowerCase('es'),
+        asunto: ctx.subject,
+        empresa: ctx.companyName,
+        funcionario: ctx.agentName,
+    };
+
+    return text.replace(/\{([a-z]+)\}/g, (match, key: string) =>
+        key in values ? values[key] : match,
+    );
+}
+
+export function responseTemplates(
+    ctx: TemplateContext,
+    company: CompanyTemplate[] = [],
+): ResponseTemplate[] {
     const name = displayName(ctx.requesterName);
     const type = ctx.typeLabel.toLocaleLowerCase('es');
     const date = formatLetterDate(ctx.filedAt);
@@ -131,12 +178,21 @@ export function responseTemplates(ctx: TemplateContext): ResponseTemplate[] {
         },
     ];
 
-    const suggested = suggestedTemplate(ctx.type);
+    const suggested = suggestedTemplate(ctx.type, company);
 
     // Un asunto o nombre con corchetes no cuenta como texto por completar.
     const fromCitizen = `${name} ${ctx.subject}`;
 
-    return templates
+    const own: Omit<ResponseTemplate, 'placeholders'>[] = company.map((t) => ({
+        id: t.id,
+        title: t.title,
+        description: t.description || 'Plantilla de la empresa.',
+        body: fillVariables(t.body, ctx),
+        company: true,
+    }));
+
+    // Las de la empresa van primero; luego las de la plataforma.
+    return [...own, ...templates]
         .map((t) => ({
             ...t,
             placeholders: findPlaceholders(t.body).filter(

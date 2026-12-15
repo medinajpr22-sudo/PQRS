@@ -55,7 +55,7 @@ return [
     | (módulo «Mesa de ayuda» del panel).
     |
     */
-    'help_desk_url' => env('PQRS_HELP_DESK_URL', 'https://tic.itmsas.net'),
+    'help_desk_url' => env('PQRS_HELP_DESK_URL', 'https://support.momentumholding.com/'),
 
     /*
     |--------------------------------------------------------------------------

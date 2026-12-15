@@ -182,6 +182,19 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         $theme['logo_url'] = $theme['logo_path'] ? '/storage/'.$theme['logo_path'] : null;
         $theme['icon_url'] = $theme['icon_path'] ? '/storage/'.$theme['icon_path'] : null;
         $theme['login_image_url'] = ($theme['login_image_path'] ?? null) ? '/storage/'.$theme['login_image_path'] : null;
+        $theme['hero_image_url'] = ($theme['hero_image_path'] ?? null) ? '/storage/'.$theme['hero_image_path'] : null;
+
+        if (! in_array($theme['layout'] ?? null, TenantDefaults::LAYOUTS, true)) {
+            $theme['layout'] = 'corporate';
+        }
+
+        $theme['text_size'] = array_key_exists($theme['text_size'] ?? '', TenantDefaults::TEXT_SIZES) ? $theme['text_size'] : 'normal';
+        $theme['text_scale'] = TenantDefaults::TEXT_SIZES[$theme['text_size']];
+        $theme['show_response_time'] = filter_var($theme['show_response_time'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $social = is_array($theme['social'] ?? null) ? $theme['social'] : [];
+        $theme['social'] = collect(TenantDefaults::SOCIAL_NETWORKS)
+            ->mapWithKeys(fn (string $network) => [$network => is_string($social[$network] ?? null) ? $social[$network] : ''])
+            ->all();
 
         $font = TenantDefaults::FONTS[$theme['font']] ?? TenantDefaults::FONTS['circe-rounded'];
         $theme['font_family'] = $font['family'];

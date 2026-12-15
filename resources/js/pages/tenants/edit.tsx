@@ -9,12 +9,15 @@ import {
     Inbox,
     Palette,
     Settings2,
+    Mail,
     Smile,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { StatCard } from '@/components/pqrs/stat-card';
 import { SurveyEditor } from '@/components/surveys/survey-editor';
+import { CompanyMessages } from '@/components/tenants/company-messages';
+import type { CompanyMessagesProps } from '@/components/tenants/company-messages';
 import { SurveyQrCodes } from '@/components/surveys/survey-qr-codes';
 import { TenantStatusBadge } from '@/components/pqrs/status-badge';
 import { CompanyUsers } from '@/components/tenants/company-users';
@@ -70,15 +73,27 @@ type Props = {
     catalogTemplate?: CatalogTemplate;
     /** Pestaña «Encuesta» (null si la base de la empresa no responde). */
     survey?: SurveyEditorProps | null;
+    /** Pestaña «Informes»: tipos, canales y anónimas para filtrar. */
+    reportFilters?: ReportFilterOptions;
+    /** Pestaña «Correos y plantillas» (solo el super administrador). */
+    messages?: CompanyMessagesProps;
 };
 
-type Tab = 'general' | 'users' | 'design' | 'form' | 'survey' | 'reports';
+type Tab =
+    | 'general'
+    | 'users'
+    | 'design'
+    | 'form'
+    | 'messages'
+    | 'survey'
+    | 'reports';
 
 const TABS: { key: Tab; label: string; icon: typeof Palette }[] = [
     { key: 'general', label: 'General', icon: Settings2 },
     { key: 'users', label: 'Usuarios y sedes', icon: Users },
     { key: 'design', label: 'Diseño del portal', icon: Palette },
     { key: 'form', label: 'Formulario PQRSF', icon: ClipboardList },
+    { key: 'messages', label: 'Correos y plantillas', icon: Mail },
     { key: 'survey', label: 'Encuesta', icon: Smile },
     { key: 'reports', label: 'Informes', icon: FileSpreadsheet },
 ];
@@ -90,7 +105,7 @@ function initialTab(): Tab {
 
     const hash = window.location.hash.replace('#', '');
 
-    return (['general', 'users', 'design', 'form', 'survey', 'reports'] as Tab[]).includes(hash as Tab)
+    return (['general', 'users', 'design', 'form', 'messages', 'survey', 'reports'] as Tab[]).includes(hash as Tab)
         ? (hash as Tab)
         : 'general';
 }
@@ -108,6 +123,8 @@ export default function EditTenant({
     riskLevels = [],
     catalogTemplate,
     survey = null,
+    reportFilters,
+    messages,
 }: Props) {
     const [tab, setTab] = useState<Tab>(initialTab);
 
@@ -250,10 +267,20 @@ export default function EditTenant({
                     />
                 )}
 
+                {tab === 'messages' &&
+                    (messages ? (
+                        <CompanyMessages
+                            tenantId={tenant.id}
+                            companyName={tenant.name}
+                            {...messages}
+                        />
+                    ) : null)}
+
                 {tab === 'reports' && (
                     <MonthlyReport
                         tenantId={tenant.id}
                         sedes={directory?.sedeOptions ?? []}
+                        options={reportFilters}
                     />
                 )}
 
@@ -310,13 +337,22 @@ EditTenant.layout = {
  * Pestaña «Informes»: el super administrador descarga el informe mensual
  * FO-127 de la empresa (nacional o de una sede).
  */
+type ReportFilterOptions = {
+    types: { value: string; label: string }[];
+    channels: { value: string; label: string }[];
+    anonymous: { value: string; label: string }[];
+};
+
 function MonthlyReport({
     tenantId,
     sedes,
+    options,
 }: {
     tenantId: string;
     sedes: { value: number; label: string }[];
+    options?: ReportFilterOptions;
 }) {
+    const [filters, setFilters] = useState({ type: '', channel: '', anonymous: '' });
     const now = new Date();
     const [month, setMonth] = useState(
         `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
@@ -324,7 +360,9 @@ function MonthlyReport({
     const [sede, setSede] = useState('');
 
     const href = tenants.reports.fo127.url(tenantId, {
-        query: { month, ...(sede !== '' ? { sede } : {}) },
+        query: Object.fromEntries(
+            Object.entries({ month, sede, ...filters }).filter(([, v]) => v !== ''),
+        ),
     });
 
     return (
@@ -368,6 +406,36 @@ function MonthlyReport({
                             ))}
                         </NativeSelect>
                     </div>
+                )}
+                {options && (
+                    <>
+                        {(
+                            [
+                                ['type', 'Tipo', 'Todos los tipos', options.types],
+                                ['channel', 'Canal', 'Todos los canales', options.channels],
+                                ['anonymous', 'Anónimas', 'Anónimas y con datos', options.anonymous],
+                            ] as const
+                        ).map(([key, label, all, list]) => (
+                            <div key={key} className="grid gap-2">
+                                <Label htmlFor={`report-${key}`}>{label}</Label>
+                                <NativeSelect
+                                    id={`report-${key}`}
+                                    value={filters[key]}
+                                    onChange={(e) =>
+                                        setFilters({ ...filters, [key]: e.target.value })
+                                    }
+                                    className="w-52"
+                                >
+                                    <option value="">{all}</option>
+                                    {list.map((o) => (
+                                        <option key={o.value} value={o.value}>
+                                            {o.label}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                            </div>
+                        ))}
+                    </>
                 )}
                 <Button asChild>
                     <a href={href}>

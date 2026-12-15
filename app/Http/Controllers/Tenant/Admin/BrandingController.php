@@ -48,7 +48,7 @@ class BrandingController extends Controller
         /** @var Tenant $tenant */
         $tenant = tenant();
         $tenant->theme = [
-            ...collect($tenant->resolvedTheme())->except(['logo_url', 'font_family', 'font_url'])->all(),
+            ...collect($tenant->resolvedTheme())->except(\App\Http\Controllers\Central\TenantThemeController::COMPUTED)->all(),
             ...array_map('strtolower', $data),
         ];
         $tenant->save();

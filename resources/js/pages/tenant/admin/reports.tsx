@@ -42,37 +42,49 @@ const pct = (value: number, total: number) =>
  * Informe mensual de gestión de PQRSF (formato FO-127): las mismas tablas
  * de la hoja «INFORME POR SEDE» y la descarga del Excel con el formato.
  */
+type Filters = { type: string; channel: string; anonymous: string };
+
+type FilterOptions = {
+    types: Option[];
+    channels: Option[];
+    anonymous: Option[];
+};
+
+/** Solo los valores con algo (la URL queda limpia). */
+const compact = (query: Record<string, string>) =>
+    Object.fromEntries(Object.entries(query).filter(([, v]) => v !== ''));
+
 export default function Reports({
     month,
     monthLabel,
     sede,
     sedes,
+    filters,
+    filterOptions,
     summary,
 }: {
     month: string;
     monthLabel: string;
     sede: string;
     sedes: Option[];
+    filters: Filters;
+    filterOptions: FilterOptions;
     summary: Summary;
 }) {
-    const apply = (next: { month?: string; sede?: string }) => {
-        const query = { month, sede, ...next };
+    const query = { month, sede, ...filters };
 
+    const apply = (next: Partial<typeof query>) => {
         router.get(
-            admin.reports.index.url({
-                query: {
-                    month: query.month,
-                    ...(query.sede ? { sede: query.sede } : {}),
-                },
-            }),
+            admin.reports.index.url({ query: compact({ ...query, ...next }) }),
             {},
             { preserveScroll: true, replace: true },
         );
     };
 
-    const downloadUrl = admin.reports.fo127.url({
-        query: { month, ...(sede ? { sede } : {}) },
-    });
+    // El Excel sale con los mismos filtros que se ven en pantalla.
+    const downloadUrl = admin.reports.fo127.url({ query: compact(query) });
+    const filtered =
+        filters.type !== '' || filters.channel !== '' || filters.anonymous !== '';
     const answered = summary.on_time.reduce((sum, i) => sum + i.value, 0);
     const onTime = summary.on_time.find((i) => i.label === 'SI')?.value ?? 0;
     const open = summary.status.find((i) => i.label === 'ABIERTO')?.value ?? 0;
@@ -112,6 +124,67 @@ export default function Reports({
                                 className="w-48"
                             />
                         </label>
+                        <label className="grid gap-1.5 text-sm font-medium">
+                            Tipo
+                            <NativeSelect
+                                value={filters.type}
+                                onChange={(e) =>
+                                    apply({ type: e.target.value })
+                                }
+                                className="w-48"
+                            >
+                                <option value="">Todos los tipos</option>
+                                {filterOptions.types.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </label>
+                        <label className="grid gap-1.5 text-sm font-medium">
+                            Canal
+                            <NativeSelect
+                                value={filters.channel}
+                                onChange={(e) =>
+                                    apply({ channel: e.target.value })
+                                }
+                                className="w-52"
+                            >
+                                <option value="">Todos los canales</option>
+                                {filterOptions.channels.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </label>
+                        <label className="grid gap-1.5 text-sm font-medium">
+                            Anónimas
+                            <NativeSelect
+                                value={filters.anonymous}
+                                onChange={(e) =>
+                                    apply({ anonymous: e.target.value })
+                                }
+                                className="w-56"
+                            >
+                                <option value="">Anónimas y con datos</option>
+                                {filterOptions.anonymous.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                        </label>
+                        {filtered && (
+                            <Button
+                                variant="ghost"
+                                onClick={() =>
+                                    apply({ type: '', channel: '', anonymous: '' })
+                                }
+                            >
+                                Quitar filtros
+                            </Button>
+                        )}
                         {sedes.length > 0 && (
                             <label className="grid gap-1.5 text-sm font-medium">
                                 Sede

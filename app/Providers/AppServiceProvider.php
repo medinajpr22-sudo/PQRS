@@ -72,9 +72,9 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureGates(): void
     {
-        // Solo el administrador de empresa gestiona usuarios y sedes.
-        Gate::define('manage-users', fn (User $user) => $user->isAdmin());
-        Gate::define('manage-sedes', fn (User $user) => $user->isAdmin());
+        // Usuarios, sedes y correos los gestiona solo el super administrador
+        // (panel central). El administrador de empresa ajusta catálogos y plazos.
+        Gate::define('manage-catalogs', fn (User $user) => $user->isAdmin());
         Gate::define('manage-branding', fn (User $user) => $user->isAdmin());
         // Descargar PQRSF en Excel: trae datos personales y de salud de todas las sedes.
         Gate::define('export-pqrs', fn (User $user) => $user->isAdmin());

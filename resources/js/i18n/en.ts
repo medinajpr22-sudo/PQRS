@@ -187,6 +187,9 @@ const en: Dictionary = {
     'survey.thanks.title': 'Thank you!',
     'survey.thanks.again': 'Answer another survey',
     'survey.thanks.home': 'Go to home page',
+    'footer.rights': 'All rights reserved.',
+    'footer.social': 'Social media',
+    'inst.track.title': 'Already submitted a request?',
 };
 
 export default en;

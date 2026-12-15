@@ -12,10 +12,8 @@ use App\Http\Controllers\Tenant\Admin\PqrsActivityController;
 use App\Http\Controllers\Tenant\Admin\PqrsController;
 use App\Http\Controllers\Tenant\Admin\PqrsRegistrationController;
 use App\Http\Controllers\Tenant\Admin\ReportController;
-use App\Http\Controllers\Tenant\Admin\SedeController;
 use App\Http\Controllers\Tenant\Admin\SurveyDashboardController;
 use App\Http\Controllers\Tenant\Admin\SurveySettingsController;
-use App\Http\Controllers\Tenant\Admin\UserController;
 use App\Http\Controllers\Tenant\PortalController;
 use App\Http\Controllers\Tenant\PqrsSubmissionController;
 use App\Http\Controllers\Tenant\PqrsTrackingController;
@@ -130,24 +128,14 @@ Route::middleware([
                     ->name('pqrs.attachments.show');
             });
 
-            // Usuarios de la empresa (solo el administrador de empresa)
-            Route::middleware('can:manage-users')->group(function () {
-                Route::get('usuarios', [UserController::class, 'index'])->name('users.index');
-                Route::post('usuarios', [UserController::class, 'store'])->name('users.store');
-                Route::put('usuarios/{user}', [UserController::class, 'update'])->name('users.update');
-            });
+            // Los usuarios, las sedes y los correos y plantillas de la empresa
+            // los administra solo el super administrador, desde el panel
+            // central (Empresas → la empresa).
 
-            // Sedes de la empresa (solo el administrador de empresa)
             // Colores del portal y del panel (solo el administrador de empresa)
             Route::middleware('can:manage-branding')->group(function () {
                 Route::get('colores', [BrandingController::class, 'edit'])->name('branding.edit');
                 Route::put('colores', [BrandingController::class, 'update'])->name('branding.update');
-            });
-
-            Route::middleware('can:manage-sedes')->group(function () {
-                Route::get('sedes', [SedeController::class, 'index'])->name('sedes.index');
-                Route::post('sedes', [SedeController::class, 'store'])->name('sedes.store');
-                Route::put('sedes/{sede}', [SedeController::class, 'update'])->name('sedes.update');
             });
 
             // Encuesta de satisfacción: tablero, preguntas y QR por sede
@@ -161,7 +149,7 @@ Route::middleware([
 
             // Catálogos (programas, áreas, motivos, EPS…) y plazos de respuesta
             // (solo el administrador de empresa).
-            Route::middleware('can:manage-sedes')->group(function () {
+            Route::middleware('can:manage-catalogs')->group(function () {
                 Route::get('catalogos', [CatalogController::class, 'edit'])->name('catalogs.edit');
                 Route::put('catalogos', [CatalogController::class, 'update'])->name('catalogs.update');
             });

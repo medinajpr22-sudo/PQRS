@@ -1,8 +1,15 @@
 import * as React from "react"
 
+import { DateInput } from "@/components/ui/date-input"
+import type { DateInputType } from "@/components/ui/date-input"
 import { cn } from "@/lib/utils"
 
 function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+  // Fechas: selector propio, con el mismo diseño en todos los navegadores.
+  if (type === "date" || type === "month" || type === "datetime-local") {
+    return <DateInput type={type as DateInputType} className={className} {...props} />
+  }
+
   return (
     <input
       type={type}

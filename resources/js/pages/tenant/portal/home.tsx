@@ -7,6 +7,7 @@ import {
     Search,
     ShieldCheck,
 } from 'lucide-react';
+import { InstitucionalHome } from '@/components/portal/institucional-home';
 import { Reveal } from '@/components/portal/reveal';
 import { SaludHome } from '@/components/portal/salud-home';
 import { slaText, useT } from '@/i18n';
@@ -26,6 +27,21 @@ export default function PortalHome({
 }: Props) {
     const { tenant } = usePage().props;
     const t = useT();
+    // «Respuesta en máximo N días»: solo si la empresa lo activa.
+    const showResponseTime = tenant?.theme.show_response_time === true;
+
+    if (tenant?.theme.layout === 'institucional') {
+        return (
+            <>
+                <Head title={t('nav.home')} />
+                <InstitucionalHome
+                    types={types}
+                    showResponseTime={showResponseTime}
+                    privacyPolicyUrl={privacyPolicyUrl}
+                />
+            </>
+        );
+    }
 
     // La plantilla «Salud» tiene su propio inicio (barra de consulta y tipos
     // con su definición).
@@ -94,16 +110,18 @@ export default function PortalHome({
                                     <p className="mt-1.5 flex-1 text-sm text-zinc-500">
                                         {type.description}
                                     </p>
-                                    <p className="mt-4 text-xs font-medium text-zinc-600">
-                                        {t('common.answer_within')}{' '}
-                                        <span className="text-(--brand)">
-                                            {slaText(
-                                                t,
-                                                type.sla_days,
-                                                type.sla_unit,
-                                            )}
-                                        </span>
-                                    </p>
+                                    {showResponseTime && (
+                                        <p className="mt-4 text-xs font-medium text-zinc-600">
+                                            {t('common.answer_within')}{' '}
+                                            <span className="text-(--brand)">
+                                                {slaText(
+                                                    t,
+                                                    type.sla_days,
+                                                    type.sla_unit,
+                                                )}
+                                            </span>
+                                        </p>
+                                    )}
                                 </Link>
                             </Reveal>
                         ))}

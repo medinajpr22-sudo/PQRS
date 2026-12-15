@@ -40,6 +40,13 @@ class UpdateTenantThemeRequest extends FormRequest
             // Fondo del inicio de sesión: foto grande, hasta 4 MB.
             'login_image' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:4096'],
             'remove_login_image' => ['nullable', 'boolean'],
+            // Foto del inicio (plantilla «Institucional»): grande, hasta 4 MB.
+            'hero_image' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:4096'],
+            'remove_hero_image' => ['nullable', 'boolean'],
+            'text_size' => ['sometimes', Rule::in(array_keys(TenantDefaults::TEXT_SIZES))],
+            'show_response_time' => ['sometimes', 'boolean'],
+            'social' => ['sometimes', 'array:'.implode(',', TenantDefaults::SOCIAL_NETWORKS)],
+            'social.*' => ['nullable', 'url:https', 'max:190'],
         ];
     }
 
@@ -61,6 +68,15 @@ class UpdateTenantThemeRequest extends FormRequest
             'website_url' => 'sitio web',
             'icon' => 'ícono',
             'login_image' => 'imagen del inicio de sesión',
+            'hero_image' => 'foto del inicio',
+            'text_size' => 'tamaño de la letra',
+            'show_response_time' => 'mostrar el tiempo de respuesta',
+            'social.facebook' => 'Facebook',
+            'social.instagram' => 'Instagram',
+            'social.tiktok' => 'TikTok',
+            'social.youtube' => 'YouTube',
+            'social.linkedin' => 'LinkedIn',
+            'social.x' => 'X',
         ];
     }
 }

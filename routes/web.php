@@ -7,6 +7,7 @@ use App\Http\Controllers\Central\SuperAdminController;
 use App\Http\Controllers\Central\TenantAdminController;
 use App\Http\Controllers\Central\TenantController;
 use App\Http\Controllers\Central\TenantFormController;
+use App\Http\Controllers\Central\TenantMessageController;
 use App\Http\Controllers\Central\TenantSedeController;
 use App\Http\Controllers\Central\TenantReportController;
 use App\Http\Controllers\Central\TenantStatusController;
@@ -60,6 +61,8 @@ Route::middleware('central')->group(function () {
             Route::post('empresas/{tenant}/diseno', [TenantThemeController::class, 'update'])->name('tenants.theme.update');
             Route::put('empresas/{tenant}/formulario', [TenantFormController::class, 'update'])->name('tenants.form.update');
             Route::put('empresas/{tenant}/encuesta', [TenantSurveyController::class, 'update'])->name('tenants.survey.update');
+            // Correo de «solicitud recibida» y plantillas de respuesta rápida.
+            Route::put('empresas/{tenant}/correos', [TenantMessageController::class, 'update'])->name('tenants.messages.update');
             // Informe mensual FO-127 de la empresa.
             Route::get('empresas/{tenant}/informes/fo-127', [TenantReportController::class, 'download'])->name('tenants.reports.fo127');
             Route::patch('empresas/{tenant}/estado', [TenantStatusController::class, 'update'])->name('tenants.status.update');

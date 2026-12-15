@@ -1,4 +1,19 @@
-export type PortalLayoutVariant = 'corporate' | 'modern' | 'minimal' | 'salud';
+export type PortalLayoutVariant =
+    | 'corporate'
+    | 'modern'
+    | 'minimal'
+    | 'salud'
+    | 'institucional';
+
+export type PortalTextSize = 'normal' | 'large' | 'xlarge';
+
+export type SocialNetwork =
+    | 'facebook'
+    | 'instagram'
+    | 'tiktok'
+    | 'youtube'
+    | 'linkedin'
+    | 'x';
 
 export type TenantTheme = {
     layout: PortalLayoutVariant;
@@ -22,6 +37,16 @@ export type TenantTheme = {
     website_url: string;
     font_family?: string;
     font_url?: string | null;
+    /** Foto grande del inicio (plantilla «Institucional»). */
+    hero_image_path?: string | null;
+    hero_image_url?: string | null;
+    /** Tamaño de la letra del portal y su porcentaje (100, 112.5, 125). */
+    text_size?: PortalTextSize;
+    text_scale?: number;
+    /** Mostrar «Respuesta en máximo N días» en los tipos de solicitud. */
+    show_response_time?: boolean;
+    /** Enlaces del pie a redes sociales (vacío = no se muestra). */
+    social?: Partial<Record<SocialNetwork, string>>;
 };
 
 export type FormFieldType =

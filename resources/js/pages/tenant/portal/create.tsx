@@ -1,4 +1,4 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, usePage } from '@inertiajs/react';
 import { FileText, Info, Paperclip, Send, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import PqrsSubmissionController from '@/actions/App/Http/Controllers/Tenant/PqrsSubmissionController';
@@ -48,6 +48,9 @@ export default function CreatePqrs({
     captcha,
 }: Props) {
     const t = useT();
+    // «Respuesta: hasta N días»: solo si la empresa lo activa.
+    const showResponseTime =
+        usePage().props.tenant?.theme.show_response_time === true;
     const locale = useLocale();
     const [files, setFiles] = useState<File[]>([]);
     // Archivos que no se agregaron (muy pesados, de otro tipo…) y por qué.
@@ -185,15 +188,17 @@ export default function CreatePqrs({
                                             <span className="block text-xs text-zinc-500">
                                                 {type.description}
                                             </span>
-                                            <span className="mt-1 block text-xs font-medium text-zinc-600">
-                                                {t('form.type.sla', {
-                                                    time: slaText(
-                                                        t,
-                                                        type.sla_days,
-                                                        type.sla_unit,
-                                                    ),
-                                                })}
-                                            </span>
+                                            {showResponseTime && (
+                                                <span className="mt-1 block text-xs font-medium text-zinc-600">
+                                                    {t('form.type.sla', {
+                                                        time: slaText(
+                                                            t,
+                                                            type.sla_days,
+                                                            type.sla_unit,
+                                                        ),
+                                                    })}
+                                                </span>
+                                            )}
                                         </span>
                                     </label>
                                 ))}

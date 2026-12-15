@@ -21,11 +21,17 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import type { PortalLayoutVariant, TenantTheme } from '@/types';
+import type {
+    PortalLayoutVariant,
+    PortalTextSize,
+    SocialNetwork,
+    TenantTheme,
+} from '@/types';
 
 export type FontOption = {
     value: string;
@@ -60,7 +66,29 @@ const LAYOUTS: {
         description:
             'Encabezado negro, barra de consulta y tipos con su definición.',
     },
+    {
+        value: 'institucional',
+        label: 'Institucional',
+        description:
+            'Encabezado blanco, foto grande en el inicio, franjas de color y redes sociales en el pie.',
+    },
 ];
+
+const TEXT_SIZES: { value: PortalTextSize; label: string; scale: number }[] = [
+    { value: 'normal', label: 'Normal', scale: 100 },
+    { value: 'large', label: 'Grande', scale: 112.5 },
+    { value: 'xlarge', label: 'Muy grande', scale: 125 },
+];
+
+const SOCIAL_FIELDS: { key: SocialNetwork; label: string; placeholder: string }[] =
+    [
+        { key: 'facebook', label: 'Facebook', placeholder: 'https://facebook.com/…' },
+        { key: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/…' },
+        { key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@…' },
+        { key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@…' },
+        { key: 'linkedin', label: 'LinkedIn', placeholder: 'https://linkedin.com/company/…' },
+        { key: 'x', label: 'X (Twitter)', placeholder: 'https://x.com/…' },
+    ];
 
 export function ThemeEditor({
     tenantId,
@@ -90,6 +118,13 @@ export function ThemeEditor({
         remove_icon: false,
         login_image: null as File | null,
         remove_login_image: false,
+        hero_image: null as File | null,
+        remove_hero_image: false,
+        text_size: (theme.text_size ?? 'normal') as PortalTextSize,
+        show_response_time: theme.show_response_time === true,
+        social: Object.fromEntries(
+            SOCIAL_FIELDS.map((s) => [s.key, theme.social?.[s.key] ?? '']),
+        ) as Record<SocialNetwork, string>,
     });
 
     const font = fonts.find((f) => f.value === form.data.font);
@@ -143,10 +178,23 @@ export function ThemeEditor({
         ? null
         : (loginPreview ?? theme.login_image_url ?? null);
 
+    const heroPreview = useMemo(
+        () =>
+            form.data.hero_image
+                ? URL.createObjectURL(form.data.hero_image)
+                : null,
+        [form.data.hero_image],
+    );
+
+    const currentHero = form.data.remove_hero_image
+        ? null
+        : (heroPreview ?? theme.hero_image_url ?? null);
+
     const previewTheme: TenantTheme = {
         ...theme,
         ...form.data,
         logo_url: currentLogo,
+        hero_image_url: currentHero,
         font_family: font?.family,
     };
 
@@ -164,6 +212,8 @@ export function ThemeEditor({
                     remove_icon: false,
                     login_image: null,
                     remove_login_image: false,
+                    hero_image: null,
+                    remove_hero_image: false,
                 })),
         });
     };
@@ -178,7 +228,7 @@ export function ThemeEditor({
                             Estructura visual del portal público.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {LAYOUTS.map((l) => (
                             <button
                                 key={l.value}
@@ -290,6 +340,29 @@ export function ThemeEditor({
                             />
                         </ImagePicker>
 
+                        <ImagePicker
+                            label="Foto del inicio (plantilla Institucional)"
+                            buttonLabel="Subir foto"
+                            current={currentHero}
+                            accept="image/png,image/jpeg,image/webp"
+                            hint="Foto grande a la derecha del título en el inicio del portal; se funde en blanco hacia el texto. Horizontal, ideal 1920 × 1000 px; JPG, PNG o WEBP, máximo 4 MB. Deja a las personas hacia la derecha de la foto. Sin foto, se muestran formas del color de la marca."
+                            error={form.errors.hero_image}
+                            onPick={(file) =>
+                                form.setData((d) => ({
+                                    ...d,
+                                    hero_image: file,
+                                    remove_hero_image: false,
+                                }))
+                            }
+                            onRemove={() =>
+                                form.setData((d) => ({
+                                    ...d,
+                                    hero_image: null,
+                                    remove_hero_image: true,
+                                }))
+                            }
+                        />
+
                         <div className="grid gap-5 sm:grid-cols-2">
                             <ColorField
                                 label="Color principal"
@@ -333,6 +406,63 @@ export function ThemeEditor({
                                 ))}
                             </div>
                         </div>
+
+                        <div className="grid gap-2">
+                            <Label>Tamaño de la letra del portal</Label>
+                            <div className="grid gap-2 sm:grid-cols-3">
+                                {TEXT_SIZES.map((s) => (
+                                    <button
+                                        key={s.value}
+                                        type="button"
+                                        onClick={() =>
+                                            form.setData('text_size', s.value)
+                                        }
+                                        className={cn(
+                                            'rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted/50',
+                                            form.data.text_size === s.value &&
+                                                'border-primary ring-1 ring-primary',
+                                        )}
+                                        style={{
+                                            fontSize: `${(14 * s.scale) / 100}px`,
+                                        }}
+                                    >
+                                        {s.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                Todo el texto del portal público crece en
+                                proporción (inicio, formulario, consulta y
+                                encuesta). La vista previa lo muestra en
+                                tamaño normal.
+                            </p>
+                            <InputError message={form.errors.text_size} />
+                        </div>
+
+                        <label className="flex items-start gap-3 rounded-lg border p-3">
+                            <Checkbox
+                                checked={form.data.show_response_time}
+                                onCheckedChange={(v) =>
+                                    form.setData(
+                                        'show_response_time',
+                                        v === true,
+                                    )
+                                }
+                                className="mt-0.5"
+                            />
+                            <span>
+                                <span className="text-sm font-medium">
+                                    Mostrar el tiempo de respuesta en los tipos
+                                    de solicitud
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                    Por ejemplo «Respuesta: hasta 15 días
+                                    hábiles» en el inicio y en el formulario. El
+                                    comprobante siempre muestra la fecha de
+                                    respuesta.
+                                </span>
+                            </span>
+                        </label>
                     </CardContent>
                 </Card>
 
@@ -427,6 +557,47 @@ export function ThemeEditor({
                             />
                             <InputError message={form.errors.website_url} />
                         </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Redes sociales</CardTitle>
+                        <CardDescription>
+                            Se muestran como íconos en el pie de la plantilla
+                            Institucional. Deja vacías las que no uses.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-4 sm:grid-cols-2">
+                        {SOCIAL_FIELDS.map((s) => (
+                            <div key={s.key} className="grid gap-2">
+                                <Label htmlFor={`social-${s.key}`}>
+                                    {s.label}
+                                </Label>
+                                <Input
+                                    id={`social-${s.key}`}
+                                    type="url"
+                                    placeholder={s.placeholder}
+                                    value={form.data.social[s.key]}
+                                    onChange={(e) =>
+                                        form.setData('social', {
+                                            ...form.data.social,
+                                            [s.key]: e.target.value,
+                                        })
+                                    }
+                                />
+                                <InputError
+                                    message={
+                                        (
+                                            form.errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        )[`social.${s.key}`]
+                                    }
+                                />
+                            </div>
+                        ))}
                     </CardContent>
                 </Card>
 
@@ -571,6 +742,41 @@ function LayoutThumb({
                     <div
                         className="h-2 border-t bg-black"
                         style={{ borderColor: color }}
+                    />
+                </div>
+            )}
+            {variant === 'institucional' && (
+                <div className="flex h-full flex-col bg-white">
+                    <div className="flex h-2.5 items-center justify-between bg-white px-1 shadow-sm">
+                        <span
+                            className="h-1 w-5 rounded"
+                            style={{ backgroundColor: color }}
+                        />
+                        <span className="h-0.5 w-6 rounded bg-zinc-300" />
+                    </div>
+                    <div className="relative flex h-9 items-center px-1.5">
+                        <div
+                            className="absolute inset-y-0 right-0 w-1/2"
+                            style={{
+                                background: `linear-gradient(90deg, #fff, ${color}55)`,
+                            }}
+                        />
+                        <div className="relative space-y-0.5">
+                            <div
+                                className="h-1.5 w-10 rounded"
+                                style={{ backgroundColor: color }}
+                            />
+                            <div className="h-1 w-8 rounded bg-zinc-300" />
+                        </div>
+                    </div>
+                    <div className="mx-1.5 grid flex-1 grid-cols-3 gap-0.5 py-1">
+                        <div className="rounded-sm border" />
+                        <div className="rounded-sm border" />
+                        <div className="rounded-sm border" />
+                    </div>
+                    <div
+                        className="mx-1.5 mb-1 h-2 rounded-sm"
+                        style={{ backgroundColor: color }}
                     />
                 </div>
             )}

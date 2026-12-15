@@ -30,6 +30,24 @@ class Sede extends Model
     }
 
     /**
+     * Sedes para elegir al crear o editar un usuario (las activas primero).
+     *
+     * @return list<array{value: int, label: string}>
+     */
+    public static function options(): array
+    {
+        return array_values(self::query()
+            ->orderByDesc('is_active')
+            ->orderBy('name')
+            ->get(['id', 'name', 'is_active'])
+            ->map(fn (self $s) => [
+                'value' => $s->id,
+                'label' => $s->is_active ? $s->name : "{$s->name} (inactiva)",
+            ])
+            ->all());
+    }
+
+    /**
      * Agentes que atienden esta sede.
      *
      * @return BelongsToMany<User, $this>

@@ -1,4 +1,10 @@
-import { HeartHandshake, ScrollText, Sparkles, ThumbsUp } from 'lucide-react';
+import {
+    Building2,
+    HeartHandshake,
+    ScrollText,
+    Sparkles,
+    ThumbsUp,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -11,7 +17,7 @@ import {
 import type { ResponseTemplate, TemplateId } from '@/lib/response-templates';
 import { cn } from '@/lib/utils';
 
-const ICONS: Record<TemplateId, typeof Sparkles> = {
+const ICONS: Record<string, typeof Sparkles> = {
     formal: ScrollText,
     apology: HeartHandshake,
     thanks: ThumbsUp,
@@ -57,7 +63,7 @@ export function WritingHelp({
             </DropdownMenuTrigger>
             <DropdownMenuContent
                 align="end"
-                className="w-80"
+                className="max-h-[70vh] w-80 overflow-y-auto"
                 // El foco no vuelve al botón: quien usa el menú decide (el
                 // mensaje, con el primer texto por completar seleccionado).
                 onCloseAutoFocus={(e) => {
@@ -72,7 +78,7 @@ export function WritingHelp({
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {templates.map((t) => {
-                    const Icon = ICONS[t.id];
+                    const Icon = ICONS[t.id] ?? Building2;
 
                     return (
                         <DropdownMenuItem
@@ -84,6 +90,11 @@ export function WritingHelp({
                             <div className="min-w-0 flex-1">
                                 <p className="flex items-center gap-2 font-medium">
                                     {t.title}
+                                    {t.company && (
+                                        <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                                            Empresa
+                                        </span>
+                                    )}
                                     {t.id === suggested && (
                                         <span className="rounded-full bg-violet-100 px-1.5 py-px text-[10px] font-semibold tracking-wide text-violet-700 uppercase dark:bg-violet-900 dark:text-violet-200">
                                             Sugerida

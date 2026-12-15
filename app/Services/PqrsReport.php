@@ -61,7 +61,66 @@ class PqrsReport
         private readonly ?User $viewer = null,
         /** Id de una sede, o null para todas (informe nacional). */
         public readonly ?int $sedeId = null,
+        /**
+         * Filtros opcionales: type (petición, queja…), channel (web, buzón…)
+         * y anonymous («si» o «no»). Ver filtersFrom().
+         *
+         * @var array{type?: string, channel?: string, anonymous?: string}
+         */
+        public readonly array $filters = [],
     ) {}
+
+    /**
+     * Filtros válidos de la consulta (?type=&channel=&anonymous=).
+     *
+     * @param  array<string, mixed>  $query
+     * @return array{type?: string, channel?: string, anonymous?: string}
+     */
+    public static function filtersFrom(array $query): array
+    {
+        $filters = [];
+        $type = $query['type'] ?? null;
+        $channel = $query['channel'] ?? null;
+        $anonymous = $query['anonymous'] ?? null;
+
+        if (is_string($type) && PqrsType::tryFrom($type) !== null) {
+            $filters['type'] = $type;
+        }
+
+        if (is_string($channel) && PqrsChannel::tryFrom($channel) !== null) {
+            $filters['channel'] = $channel;
+        }
+
+        if (in_array($anonymous, ['si', 'no'], true)) {
+            $filters['anonymous'] = $anonymous;
+        }
+
+        return $filters;
+    }
+
+    /**
+     * Opciones de los filtros para la pantalla del informe.
+     *
+     * @param  list<array<string, mixed>>  $types  Tipos de la empresa (form_schema)
+     * @return array<string, list<array{value: string, label: string}>>
+     */
+    public static function filterOptions(array $types): array
+    {
+        return [
+            'types' => array_values(array_map(
+                fn (array $t) => ['value' => (string) $t['key'], 'label' => (string) $t['label']],
+                array_filter($types, fn (array $t) => ($t['enabled'] ?? true) && PqrsType::tryFrom((string) $t['key']) !== null),
+            )),
+            'channels' => array_map(
+                fn (PqrsChannel $c) => ['value' => $c->value, 'label' => $c->label()],
+                PqrsChannel::cases(),
+            ),
+            'anonymous' => [
+                ['value' => 'no', 'label' => 'Con datos del solicitante'],
+                ['value' => 'si', 'label' => 'Anónimas'],
+            ],
+        ];
+    }
 
     /**
      * Mes «2026-11» (o el actual si no es válido).
@@ -97,6 +156,12 @@ class PqrsReport
         return Pqrs::query()
             ->when($this->viewer !== null, fn ($q) => $q->visibleTo($this->viewer))
             ->when($this->sedeId !== null, fn ($q) => $q->where('pqrs.sede_id', $this->sedeId))
+            ->when($this->filters['type'] ?? null, fn ($q, string $type) => $q->where('pqrs.type', $type))
+            // Las del portal antiguas no tienen canal: son de la página web.
+            ->when($this->filters['channel'] ?? null, fn ($q, string $channel) => $channel === PqrsChannel::Web->value
+                ? $q->where(fn ($q) => $q->where('pqrs.channel', $channel)->orWhereNull('pqrs.channel'))
+                : $q->where('pqrs.channel', $channel))
+            ->when($this->filters['anonymous'] ?? null, fn ($q, string $anonymous) => $q->where('pqrs.is_anonymous', $anonymous === 'si'))
             // Columnas con tabla: each() une las sedes, que también tienen created_at.
             ->where(fn ($q) => $q
                 ->whereBetween('pqrs.received_at', $range)

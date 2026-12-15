@@ -6,11 +6,9 @@ import {
     LayoutGrid,
     LifeBuoy,
     ListChecks,
-    MapPin,
     Palette,
     Smile,
     UserCheck,
-    Users,
 } from 'lucide-react';
 import { NavMain } from '@/components/nav-main';
 import { PanelBrand } from '@/components/panel/panel-brand';
@@ -77,18 +75,6 @@ export function TenantAdminSidebar() {
                       href: admin.surveys.index(),
                       icon: Smile,
                       isActive: currentUrl.startsWith('/admin/encuestas'),
-                  },
-                  {
-                      title: 'Usuarios',
-                      href: admin.users.index(),
-                      icon: Users,
-                      isActive: currentUrl.startsWith('/admin/usuarios'),
-                  },
-                  {
-                      title: 'Sedes',
-                      href: admin.sedes.index(),
-                      icon: MapPin,
-                      isActive: currentUrl.startsWith('/admin/sedes'),
                   },
                   {
                       title: 'Catálogos y plazos',

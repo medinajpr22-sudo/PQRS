@@ -9,7 +9,16 @@ use App\Enums\PqrsType;
  */
 class TenantDefaults
 {
-    public const LAYOUTS = ['corporate', 'modern', 'minimal', 'salud'];
+    public const LAYOUTS = ['corporate', 'modern', 'minimal', 'salud', 'institucional'];
+
+    /**
+     * Tamaño de la letra del portal público (todo el texto crece en
+     * proporción): porcentaje del tamaño base del navegador.
+     */
+    public const TEXT_SIZES = ['normal' => 100, 'large' => 112.5, 'xlarge' => 125];
+
+    /** Redes sociales que se pueden enlazar en el pie del portal. */
+    public const SOCIAL_NETWORKS = ['facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'x'];
 
     /**
      * Tipografías del portal. Circe Rounded es la institucional (se sirve
@@ -53,6 +62,14 @@ class TenantDefaults
                 : $t('hero_subtitle_generic'),
             'footer_text' => '',
             'website_url' => '',
+            // Foto grande del inicio (plantilla «Institucional»).
+            'hero_image_path' => null,
+            // Tamaño de la letra del portal: normal, large, xlarge.
+            'text_size' => 'normal',
+            // Mostrar «Respuesta en máximo N días» en los tipos de solicitud.
+            'show_response_time' => false,
+            // Enlaces a redes sociales en el pie (vacío = no se muestra).
+            'social' => array_fill_keys(self::SOCIAL_NETWORKS, ''),
         ];
     }
 

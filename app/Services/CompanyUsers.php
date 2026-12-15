@@ -15,9 +15,8 @@ use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Usuarios y sedes de una empresa. Lo usan el administrador de la empresa
- * (su panel) y el super administrador (panel central, dentro de
- * $tenant->run()), así que las reglas son las mismas en los dos lados:
+ * Usuarios y sedes de una empresa. Los gestiona el super administrador
+ * desde el panel central (dentro de $tenant->run()). Reglas:
  *
  * - Los usuarios no se borran: se desactivan (el historial conserva quién
  *   hizo cada actuación).

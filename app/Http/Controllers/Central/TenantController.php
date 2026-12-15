@@ -6,9 +6,9 @@ use App\Enums\LoginMethod;
 use App\Enums\RiskLevel;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Tenant\Admin\SedeController;
 use App\Http\Requests\Central\StoreTenantRequest;
 use App\Http\Requests\Central\UpdateTenantRequest;
+use App\Models\Sede;
 use App\Models\Tenant;
 use App\Services\CompanyUsers;
 use App\Services\MicrosoftLogin;
@@ -103,13 +103,17 @@ class TenantController extends Controller
             'directory' => rescue(fn () => TenantUserController::inTenant($tenant, fn () => [
                 'users' => $companyUsers->list(),
                 'sedes' => $companyUsers->sedes(),
-                'sedeOptions' => SedeController::options(),
+                'sedeOptions' => Sede::options(),
             ]), null),
             'roles' => UserRole::options(),
             'loginMethods' => LoginMethod::options(),
             'microsoftLogin' => $microsoft->enabled(),
             // Pestaña «Encuesta»: preguntas y enlaces por sede.
             'survey' => TenantSurveyController::editorProps($tenant),
+            // Pestaña «Correos y plantillas».
+            'messages' => TenantMessageController::editorProps($tenant),
+            // Pestaña «Informes»: filtros del informe mensual.
+            'reportFilters' => \App\Services\PqrsReport::filterOptions($tenant->resolvedFormSchema()['types'] ?? []),
         ]);
     }
 

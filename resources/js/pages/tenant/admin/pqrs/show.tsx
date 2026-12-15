@@ -49,6 +49,7 @@ import {
     formatHours,
 } from '@/lib/format';
 import { responseTemplates, suggestedTemplate } from '@/lib/response-templates';
+import type { CompanyTemplate } from '@/lib/response-templates';
 import type { ResponseTemplate } from '@/lib/response-templates';
 import { describeLimits, pickFiles } from '@/lib/upload-limits';
 import type { UploadRules } from '@/lib/upload-limits';
@@ -64,6 +65,8 @@ import type {
 } from '@/types';
 
 type Props = {
+    /** Plantillas de respuesta rápida de la empresa. */
+    companyTemplates?: CompanyTemplate[];
     pqrs: PqrsListItem & {
         channel: string;
         channel_label: string | null;
@@ -182,6 +185,7 @@ export default function PqrsShow({
     assigneeAvailable,
     sedes,
     types,
+    companyTemplates = [],
 }: Props) {
     const { auth, errors, tenant, name: appName } = usePage().props;
     // Si el responsable actual fue desactivado, igual debe aparecer en la lista.
@@ -233,8 +237,8 @@ export default function PqrsShow({
                 subject: pqrs.subject,
                 companyName: tenant?.name ?? appName,
                 agentName: auth.user.name,
-            }),
-        [pqrs, tenant, appName, auth.user.name],
+            }, companyTemplates),
+        [pqrs, tenant, appName, auth.user.name, companyTemplates],
     );
     // Los textos por completar de las tres plantillas: se revisan siempre,
     // no solo los de la última elegida (p. ej. tras «Deshacer» puede volver
@@ -616,6 +620,7 @@ export default function PqrsShow({
                                             templates={templates}
                                             suggested={suggestedTemplate(
                                                 pqrs.type,
+                                                companyTemplates,
                                             )}
                                             onPick={applyTemplate}
                                             onClosed={focusTemplate}

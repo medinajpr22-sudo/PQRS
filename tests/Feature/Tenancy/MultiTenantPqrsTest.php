@@ -409,30 +409,36 @@ test('admins assign pqrs to anyone and staff can only take unassigned ones', fun
     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($luis->id);
 });
 
-test('only company admins manage users and deactivated staff cannot log in', function () {
+test('only the super admin manages company users and deactivated staff cannot log in', function () {
     $tenant = makeCompany('xi');
     [$admin, $pedro] = $tenant->run(fn () => [User::first(), makeStaff('pedro')]);
 
     expect($admin->isAdmin())->toBeTrue();
 
-    $this->actingAs($pedro)->get(portal($tenant, 'admin/usuarios'))->assertForbidden();
+    // El panel de la empresa ya no tiene usuarios, sedes ni correos: son del
+    // super administrador (panel central).
+    $this->actingAs($pedro)->get(portal($tenant, 'admin/usuarios'))->assertNotFound();
+    $this->actingAs($admin)->get(portal($tenant, 'admin/usuarios'))->assertNotFound();
+    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), ['name' => 'X'])->assertNotFound();
+    $this->actingAs($admin)->get(portal($tenant, 'admin/sedes'))->assertNotFound();
+    $this->actingAs($admin)->get(portal($tenant, 'admin/correos'))->assertNotFound();
 
-    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+    actingAsCentralAdmin()->post(central('tenants.users.store', $tenant), [
         'name' => 'Nueva Agente',
         'email' => 'nueva@staff.test',
         'role' => 'agente',
-        'password' => 'password123',
+        'password' => 'Clave-Segura-2026',
     ])->assertSessionHasNoErrors();
 
-    // El único administrador no puede quitarse su propio rol.
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$admin->id}"), [
+    // La empresa no se puede quedar sin administrador.
+    actingAsCentralAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id]), [
         'name' => $admin->name,
         'email' => $admin->email,
         'role' => 'agente',
         'is_active' => true,
     ])->assertSessionHasErrors('role');
 
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$pedro->id}"), [
+    actingAsCentralAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $pedro->id]), [
         'name' => $pedro->name,
         'email' => $pedro->email,
         'role' => 'agente',
@@ -449,21 +455,21 @@ test('only company admins manage users and deactivated staff cannot log in', fun
 
 test('staff emails are case-insensitive for uniqueness and login', function () {
     $tenant = makeCompany('xc');
-    [$admin] = $tenant->run(fn () => [User::first(), makeStaff('ana')]);
+    $tenant->run(fn () => makeStaff('ana'));
 
     // Ya existe ana@staff.test: con otras mayúsculas es un error de validación, no un 500.
-    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+    actingAsCentralAdmin()->post(central('tenants.users.store', $tenant), [
         'name' => 'Ana Duplicada',
         'email' => 'Ana@Staff.TEST',
         'role' => 'agente',
-        'password' => 'password123',
+        'password' => 'Clave-Segura-2026',
     ])->assertSessionHasErrors('email');
 
-    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+    actingAsCentralAdmin()->post(central('tenants.users.store', $tenant), [
         'name' => 'Luis Pérez',
         'email' => ' Luis.Perez@Staff.TEST ',
         'role' => 'agente',
-        'password' => 'password123',
+        'password' => 'Clave-Segura-2026',
     ])->assertSessionHasNoErrors();
 
     expect($tenant->run(fn () => User::where('email', 'luis.perez@staff.test')->exists()))->toBeTrue();
@@ -471,7 +477,7 @@ test('staff emails are case-insensitive for uniqueness and login', function () {
     $this->app['auth']->forgetGuards();
 
     // Entra escribiendo el correo tal como se lo dieron, con mayúsculas.
-    $this->post(portal($tenant, 'admin/login'), ['email' => 'Luis.Perez@Staff.test', 'password' => 'password123'])
+    $this->post(portal($tenant, 'admin/login'), ['email' => 'Luis.Perez@Staff.test', 'password' => 'Clave-Segura-2026'])
         ->assertRedirect(route('tenant.admin.dashboard'));
 });
 
@@ -486,12 +492,12 @@ test('changing a staff password closes that user sessions', function () {
         'last_activity' => now()->timestamp,
     ]));
 
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$pedro->id}"), [
+    actingAsCentralAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $pedro->id]), [
         'name' => $pedro->name,
         'email' => $pedro->email,
         'role' => 'agente',
         'is_active' => true,
-        'password' => 'NuevaClave123',
+        'password' => 'Clave-Nueva-2026',
     ])->assertSessionHasNoErrors();
 
     expect($tenant->run(fn () => DB::table('sessions')->where('user_id', $pedro->id)->exists()))->toBeFalse();
@@ -586,9 +592,9 @@ test('agents only see and manage pqrs from their own sedes', function () {
     $this->actingAs($agente)->patch(portal($tenant, "admin/pqrs/{$deYopal}/asignacion"), ['assigned_to' => $agente->id])->assertNotFound();
     $this->actingAs($agente)->patch(portal($tenant, "admin/pqrs/{$deYopal}/sede"), ['sede_id' => $neiva->id])->assertNotFound();
 
-    // Y no administra sedes ni usuarios.
-    $this->actingAs($agente)->get(portal($tenant, 'admin/sedes'))->assertForbidden();
-    $this->actingAs($agente)->post(portal($tenant, 'admin/sedes'), ['name' => 'Pitalito'])->assertForbidden();
+    // Y no administra sedes ni usuarios (eso es del super administrador).
+    $this->actingAs($agente)->get(portal($tenant, 'admin/sedes'))->assertNotFound();
+    $this->actingAs($agente)->post(portal($tenant, 'admin/sedes'), ['name' => 'Pitalito'])->assertNotFound();
 
     expect($tenant->run(fn () => Pqrs::where('radicado', $deYopal)->sole()->activities()->count()))->toBe(1);
 });
@@ -694,7 +700,7 @@ test('a colleague can take over a pqrs whose assignee was deactivated', function
         ->toBe(['status' => PqrsStatus::Cerrada, 'assigned_to' => $luis->id]);
 });
 
-test('the company admin assigns sedes and removing one releases the agent pqrs there', function () {
+test('assigning sedes to an agent and removing one releases the agent pqrs there', function () {
     Notification::fake();
     $tenant = makeCompany('tau');
 
@@ -703,13 +709,13 @@ test('the company admin assigns sedes and removing one releases the agent pqrs t
 
     [$admin, $radicado] = $tenant->run(fn () => [User::first(), Pqrs::sole()->radicado]);
 
-    // Crea un agente con la sede Yopal.
-    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+    // El super administrador crea un agente con la sede Yopal.
+    actingAsCentralAdmin()->post(central('tenants.users.store', $tenant), [
         'name' => 'Mario Agente',
         'email' => 'mario@staff.test',
         'role' => 'agente',
         'sedes' => [$yopal->id],
-        'password' => 'password123',
+        'password' => 'Clave-Segura-2026',
     ])->assertSessionHasNoErrors();
 
     $mario = $tenant->run(fn () => User::where('email', 'mario@staff.test')->sole());
@@ -723,7 +729,7 @@ test('the company admin assigns sedes and removing one releases the agent pqrs t
     $this->actingAs($admin)->patch($assign, ['assigned_to' => $mario->id])->assertSessionHasNoErrors();
 
     // Le cambia Yopal por Neiva: la PQRS de Yopal queda sin responsable.
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$mario->id}"), [
+    actingAsCentralAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $mario->id]), [
         'name' => $mario->name,
         'email' => $mario->email,
         'role' => 'agente',
@@ -732,9 +738,6 @@ test('the company admin assigns sedes and removing one releases the agent pqrs t
     ])->assertSessionHasNoErrors();
 
     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBeNull();
-
-    $this->actingAs($admin)->get(portal($tenant, 'admin/sedes'))
-        ->assertInertia(fn ($page) => $page->component('tenant/admin/sedes/index')->has('sedes', 2));
 });
 
 test('pqrs without a sede are only visible to the company admin', function () {
@@ -1370,7 +1373,7 @@ test('deactivating an agent frees their open pqrs for the rest of the sede', fun
         Pqrs::orderBy('id')->first()->forceFill(['status' => PqrsStatus::Respondida, 'responded_at' => now()])->save();
     });
 
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$juan->id}"), [
+    actingAsCentralAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $juan->id]), [
         'name' => 'Juan', 'email' => 'juan@staff.test', 'role' => 'agente', 'is_active' => false, 'sedes' => [$neiva->id],
     ])->assertSessionHasNoErrors();
 
@@ -1931,9 +1934,9 @@ test('a company admin downloads the filtered pqrs list in excel', function () {
  * URL del panel central. Después de visitar el portal de una empresa,
  * route() arma las direcciones con el dominio de esa empresa.
  *
- * @param  array<string, mixed>  $parameters
+ * @param  mixed  $parameters  la empresa o un arreglo de parámetros
  */
-function central(string $name, array $parameters = []): string
+function central(string $name, mixed $parameters = []): string
 {
     return rtrim((string) config('app.url'), '/').route($name, $parameters, false);
 }
@@ -2096,7 +2099,7 @@ test('admins and agents find the help desk in their panel', function () {
     foreach ([$admin, $agente] as $user) {
         $this->actingAs($user)->get(portal($tenant, 'admin/ayuda'))->assertInertia(fn ($page) => $page
             ->component('tenant/admin/help')
-            ->where('helpDeskUrl', 'https://tic.itmsas.net')
+            ->where('helpDeskUrl', 'https://support.momentumholding.com/')
             ->where('company', 'Empresa ayuda'));
     }
 });
@@ -2121,9 +2124,17 @@ function fakeMicrosoft(string $email): void
         'redirect' => null,
     ]]);
 
+    // Http::fake() acumula respuestas y gana la primera que se registró: si
+    // una prueba llama esto dos veces, Microsoft seguiría devolviendo el
+    // primer correo. Por eso el correo se lee al momento de cada petición.
+    config(['testing.microsoft_email' => $email]);
+
     Http::fake([
         'login.microsoftonline.com/*' => Http::response(['access_token' => 'token-de-prueba']),
-        'graph.microsoft.com/*' => Http::response(['mail' => $email, 'userPrincipalName' => $email]),
+        'graph.microsoft.com/*' => fn () => Http::response([
+            'mail' => config('testing.microsoft_email'),
+            'userPrincipalName' => config('testing.microsoft_email'),
+        ]),
     ]);
 }
 
@@ -2322,7 +2333,9 @@ test('the super admin downloads the monthly FO-127 report of a company', functio
 
     tenancy()->end();
     $this->app['auth']->forgetGuards();
-    $url = route('tenants.reports.fo127', $tenant, false);
+    // central(): tras pedir una página de la empresa, una URL relativa se
+    // armaría con el dominio de esa empresa (y la ruta central da 404).
+    $url = central('tenants.reports.fo127', $tenant);
 
     $response = $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()])
         ->get($url.'?month=2026-11');
@@ -2374,6 +2387,63 @@ test('companies can have their own login background', function () {
     // Solo imágenes.
     $this->post($update, [...$base, 'login_image' => UploadedFile::fake()->create('fondo.svg', 2, 'image/svg+xml')])
         ->assertSessionHasErrors('login_image');
+});
+
+test('the institutional design has a cover photo, text size, response time and social links', function () {
+    Storage::fake('public');
+    $superAdmin = User::factory()->create();
+    $tenant = makeCompany('institucional');
+    $jpg = UploadedFile::fake()->createWithContent('portada.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='));
+    $update = route('tenants.theme.update', $tenant);
+    $base = ['layout' => 'institucional', 'primary_color' => '#ff7a00', 'accent_color' => '#ff7a00', 'font' => 'circe-rounded', 'hero_title' => 'Siempre hay un momento'];
+
+    // Por defecto: letra normal, sin «Respuesta en máximo…» y sin redes.
+    $theme = Tenant::find('institucional')->resolvedTheme();
+    expect($theme['text_size'])->toBe('normal')
+        ->and($theme['text_scale'])->toBe(100)
+        ->and($theme['show_response_time'])->toBeFalse()
+        ->and($theme['hero_image_url'])->toBeNull()
+        ->and($theme['social'])->toHaveKeys(['facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'x']);
+
+    $this->actingAs($superAdmin)->post($update, [
+        ...$base,
+        'hero_image' => $jpg,
+        'text_size' => 'large',
+        'show_response_time' => '1',
+        'social' => ['facebook' => 'https://facebook.com/momentum', 'instagram' => ''],
+    ])->assertSessionHasNoErrors();
+
+    $theme = Tenant::find('institucional')->resolvedTheme();
+    Storage::disk('public')->assertExists($theme['hero_image_path']);
+    expect($theme['layout'])->toBe('institucional')
+        ->and($theme['text_scale'])->toBe(112.5)
+        ->and($theme['show_response_time'])->toBeTrue()
+        ->and($theme['social']['facebook'])->toBe('https://facebook.com/momentum')
+        ->and($theme['social']['instagram'])->toBe('');
+
+    tenancy()->end();
+    $this->get(portal($tenant))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('tenant.theme.layout', 'institucional')
+            ->where('tenant.theme.hero_image_url', $theme['hero_image_url'])
+            ->where('tenant.theme.text_size', 'large'));
+
+    // Guardar sin las opciones nuevas (formularios viejos) no las borra.
+    $this->post($update, $base)->assertSessionHasNoErrors();
+    $again = Tenant::find('institucional')->resolvedTheme();
+    expect($again['hero_image_path'])->toBe($theme['hero_image_path'])
+        ->and($again['text_size'])->toBe('large')
+        ->and($again['social']['facebook'])->toBe('https://facebook.com/momentum');
+
+    // Validación: tamaños conocidos, enlaces https y solo las redes previstas.
+    $this->post($update, [...$base, 'text_size' => 'gigante'])->assertSessionHasErrors('text_size');
+    $this->post($update, [...$base, 'social' => ['facebook' => 'javascript:alert(1)']])->assertSessionHasErrors('social.facebook');
+    $this->post($update, [...$base, 'social' => ['myspace' => 'https://myspace.com/x']])->assertSessionHasErrors('social');
+
+    // Quitar la foto borra el archivo.
+    $this->post($update, [...$base, 'remove_hero_image' => '1'])->assertSessionHasNoErrors();
+    expect(Tenant::find('institucional')->resolvedTheme()['hero_image_url'])->toBeNull();
+    Storage::disk('public')->assertMissing($theme['hero_image_path']);
 });
 
 /*
@@ -2507,24 +2577,23 @@ test('password only users cannot sign in with microsoft', function () {
         ->assertRedirect(route('tenant.admin.dashboard'));
 });
 
-test('company admins choose how their users sign in', function () {
+test('the super admin chooses how company users sign in', function () {
     $tenant = makeCompany('psiq');
     $admin = $tenant->run(fn () => User::first());
 
-    $this->actingAs($admin)->get(portal($tenant, 'admin/usuarios'))
-        ->assertInertia(fn (Assert $page) => $page->has('loginMethods', 3)->where('users.0.login_method', 'both'));
+    // El administrador de la empresa ya no lo hace desde su panel.
+    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$admin->id}"), [
+        'name' => 'Admin', 'email' => 'admin@psiq.test', 'role' => 'admin', 'is_active' => true, 'login_method' => 'microsoft',
+    ])->assertNotFound();
 
-    $this->actingAs($admin)->post(portal($tenant, 'admin/usuarios'), [
+    actingAsCentralAdmin()->post(central('tenants.users.store', $tenant), [
         'name' => 'Solo MS', 'email' => 'solo@psiq.test', 'role' => 'admin', 'login_method' => 'microsoft',
     ])->assertSessionHasNoErrors();
 
-    // No puede cambiar su propia forma de ingreso.
-    $this->actingAs($admin)->put(portal($tenant, "admin/usuarios/{$admin->id}"), [
-        'name' => 'Admin', 'email' => 'admin@psiq.test', 'role' => 'admin', 'is_active' => true, 'login_method' => 'microsoft',
-    ])->assertSessionHasErrors('login_method');
-
     expect($tenant->run(fn () => User::where('email', 'solo@psiq.test')->sole()->loginMethod()))
-        ->toBe(\App\Enums\LoginMethod::Microsoft);
+        ->toBe(\App\Enums\LoginMethod::Microsoft)
+        ->and($tenant->run(fn () => User::find($admin->id)->loginMethod()))
+        ->toBe(\App\Enums\LoginMethod::Both);
 });
 
 /*
@@ -2545,18 +2614,19 @@ test('sedes can have a unique code in capitals', function () {
     $this->actingAs($superAdmin)->post($store, ['name' => 'Pasto', 'code' => 'P-1'])->assertSessionHasErrors('code');
     $this->actingAs($superAdmin)->post($store, ['name' => 'Bello', 'code' => ''])->assertSessionHasNoErrors();
 
-    // El administrador de la empresa también lo pone desde su panel (en mayúsculas).
+    // Al editarla queda en mayúsculas.
     $bello = $tenant->run(fn () => Sede::where('name', 'Bello')->sole());
-    $this->actingAs($admin)
-        ->put(portal($tenant, "admin/sedes/{$bello->id}"), ['name' => 'Bello', 'code' => 'bel', 'is_active' => true])
+    $updateBello = route('tenants.sedes.update', ['tenant' => $tenant, 'sede' => $bello->id]);
+    $this->actingAs($superAdmin)
+        ->put($updateBello, ['name' => 'Bello', 'code' => 'bel', 'is_active' => true])
         ->assertSessionHasNoErrors();
 
     expect($tenant->run(fn () => Sede::orderBy('name')->pluck('code', 'name')->all()))
         ->toBe(['Bello' => 'BEL', 'Neiva' => '33']);
 
     // Sin el campo, el código no se borra.
-    $this->actingAs($admin)
-        ->put(portal($tenant, "admin/sedes/{$bello->id}"), ['name' => 'Bello', 'is_active' => true])
+    $this->actingAs($superAdmin)
+        ->put($updateBello, ['name' => 'Bello', 'is_active' => true])
         ->assertSessionHasNoErrors();
     expect($tenant->run(fn () => Sede::find($bello->id)->code))->toBe('BEL');
 });
@@ -3350,3 +3420,145 @@ test('the super admin edits a company survey from the central panel', function (
     expect($tenant->fresh()->resolvedSurvey()['title'])->toBe('Encuesta central')
         ->and($tenant->fresh()->resolvedSurvey()['thanks'])->toBe('¡Gracias!');
 });
+
+test('the monthly report filters by type, channel and anonymous', function () {
+    Notification::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    [$tenant, $neiva, , $admin] = makeHealthCompany('filtros-informe');
+
+    $queja = ['classification' => 'queja', 'complaint_area' => 'Recepción', 'complaint_reason' => 'Trato irrespetuoso y poco humanizado', 'quality_attribute' => 'Oportunidad'];
+
+    foreach ([
+        ['channel' => 'buzon', 'classification' => 'peticion'],
+        ['channel' => 'correo', ...$queja, 'anonymous' => '1'],
+        ['channel' => 'buzon', ...$queja],
+    ] as $data) {
+        $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+            'sede_id' => $neiva->id,
+            'received_at' => '2026-11-10T08:00',
+            ...$data,
+        ]))->assertSessionHasNoErrors();
+    }
+
+    $report = fn (string $query) => $this->actingAs($admin)->get(portal($tenant, 'admin/informes?month=2026-11'.$query));
+
+    $report('')
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('tenant/admin/reports')
+            ->where('summary.total', 3)
+            ->where('filters', ['type' => '', 'channel' => '', 'anonymous' => ''])
+            ->has('filterOptions.channels', 4)
+            ->has('filterOptions.anonymous', 2)
+            ->where('filterOptions.types', fn ($types) => collect($types)->pluck('value')->contains('queja')));
+
+    $report('&type=queja')->assertInertia(fn (Assert $page) => $page
+        ->where('summary.total', 2)
+        ->where('filters.type', 'queja'));
+    $report('&type=queja&channel=buzon')->assertInertia(fn (Assert $page) => $page->where('summary.total', 1));
+    $report('&anonymous=si')->assertInertia(fn (Assert $page) => $page->where('summary.total', 1));
+    $report('&anonymous=no&channel=buzon')->assertInertia(fn (Assert $page) => $page->where('summary.total', 2));
+    $report('&channel=web')->assertInertia(fn (Assert $page) => $page->where('summary.total', 0));
+    // Valores desconocidos se ignoran.
+    $report('&type=inventado&channel=fax&anonymous=talvez')->assertInertia(fn (Assert $page) => $page
+        ->where('summary.total', 3)
+        ->where('filters', ['type' => '', 'channel' => '', 'anonymous' => '']));
+
+    // El Excel sale con los mismos filtros.
+    $response = $this->actingAs($admin)->get(portal($tenant, 'admin/informes/fo-127?month=2026-11&type=queja&anonymous=no'));
+    $response->assertOk()->assertDownload('FO-127_NACIONAL_2026-11.xlsx');
+    $zip = new ZipArchive;
+    $zip->open($response->baseResponse->getFile()->getPathname());
+    $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+    $zip->close();
+    @unlink($response->baseResponse->getFile()->getPathname());
+    expect(fo127Cell($sheet, 'B8'))->toBe('NEIVA')
+        ->and(fo127Cell($sheet, 'B9'))->not->toBe('NEIVA');
+});
+
+test('each company writes its receipt email and its quick reply templates', function () {
+    Notification::fake();
+    [$tenant, $neiva, , $admin] = makeHealthCompany('correos');
+    $agente = $tenant->run(fn () => makeStaff('luis', sedes: [$neiva]));
+
+    // Solo el super administrador (panel central, pestaña «Correos y plantillas»).
+    $this->actingAs($agente)->get(portal($tenant, 'admin/correos'))->assertNotFound();
+    $this->actingAs($admin)->get(portal($tenant, 'admin/correos'))->assertNotFound();
+    actingAsCentralAdmin()->get(central('tenants.edit', $tenant))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('messages.messages.received', ['intro' => '', 'outro' => '', 'signature' => ''])
+            ->where('messages.messages.templates', [])
+            ->where('messages.maxTemplates', 12)
+            ->where('messages.types', fn ($types) => collect($types)->pluck('value')->contains('felicitacion')));
+    $messagesUrl = central('tenants.messages.update', $tenant);
+
+    $template = [
+        'id' => 'c_felicita1',
+        'title' => 'Contestación de felicitación',
+        'description' => '',
+        'types' => ['felicitacion'],
+        'body' => "Un saludo afectuoso de su familia {empresa}.\n\nRespecto a [a quién felicita]…\n\nAtentamente,\n{funcionario}",
+    ];
+
+    // Validación: la plantilla necesita nombre y texto, y un tipo conocido.
+    actingAsCentralAdmin()->put($messagesUrl, [
+        'received' => ['intro' => '', 'outro' => '', 'signature' => ''],
+        'templates' => [[...$template, 'title' => '', 'types' => ['inventado']]],
+    ])->assertSessionHasErrors(['templates.0.title', 'templates.0.types.0']);
+
+    actingAsCentralAdmin()->put($messagesUrl, [
+        'received' => [
+            'intro' => "Gracias por tomarte el tiempo de escribirnos, {nombre}.\r\n\r\nTu {tipo} quedó registrada con el radicado:",
+            'outro' => 'Porque cuidar también significa escuchar.',
+            'signature' => "{empresa}\nServimos con el Alma.",
+        ],
+        'templates' => [$template],
+    ])->assertSessionHasNoErrors();
+
+    expect(\App\Support\CompanyMessages::for($tenant->fresh())['templates'][0]['title'])->toBe('Contestación de felicitación');
+
+    // El correo de recibido usa los textos de la empresa.
+    $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
+        'sede_id' => $neiva->id,
+    ]))->assertSessionHasNoErrors();
+
+    $fresh = $tenant->fresh();
+    $mail = $fresh->run(function () use ($fresh) {
+        $pqrs = Pqrs::sole();
+
+        return [$pqrs->radicado, (new PqrsReceivedNotification($pqrs, $fresh))->toMail(new \Illuminate\Notifications\AnonymousNotifiable)];
+    });
+    [$radicado, $message] = $mail;
+
+    expect($message->introLines)->toBe([
+        'Gracias por tomarte el tiempo de escribirnos, María Arrieta.',
+        'Tu Petición quedó registrada con el radicado:',
+    ])
+        ->and($message->outroLines)->toBe(['Porque cuidar también significa escuchar.'])
+        ->and($message->salutation)->toBe($fresh->name."\nServimos con el Alma.")
+        ->and($message->viewData['highlight']['value'])->toBe($radicado);
+
+    // Las plantillas llegan a la pantalla de respuesta.
+    $this->actingAs($admin)->get(portal($tenant, "admin/pqrs/{$radicado}"))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('companyTemplates.0.id', 'c_felicita1')
+            ->where('companyTemplates.0.types', ['felicitacion']));
+});
+
+/**
+ * El panel central como super administrador. Sirve aunque antes se haya
+ * pedido una página de una empresa (cierra esa empresa y esa sesión).
+ */
+function actingAsCentralAdmin()
+{
+    if (tenancy()->initialized) {
+        tenancy()->end();
+    }
+
+    app('auth')->forgetGuards();
+    $superAdmin = User::where('email', 'central@plataforma.test')->first()
+        ?? User::factory()->create(['email' => 'central@plataforma.test']);
+
+    return test()->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()]);
+}
+

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Si el administrador de empresa desactiva a un usuario, este pierde el acceso
+ * Si el super administrador desactiva a un usuario, este pierde el acceso
  * de inmediato, aunque tuviera una sesión abierta.
  */
 class EnsureStaffIsActive
@@ -24,7 +24,7 @@ class EnsureStaffIsActive
             $request->session()->regenerateToken();
 
             return to_route('tenant.admin.login')->withErrors([
-                'email' => 'Tu usuario fue desactivado. Comunícate con el administrador de tu empresa.',
+                'email' => 'Tu usuario fue desactivado. Comunícate con la mesa de ayuda.',
             ]);
         }
 

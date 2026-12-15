@@ -21,14 +21,15 @@ class TenantReportController extends Controller
         $sede = $request->query('sede');
         $sedeId = is_string($sede) && ctype_digit($sede) ? (int) $sede : null;
         $month = PqrsReport::monthFrom(is_string($m = $request->query('month')) ? $m : null);
+        $filters = PqrsReport::filtersFrom($request->query());
 
-        return TenantUserController::inTenant($tenant, function () use ($tenant, $request, $sedeId, $month) {
+        return TenantUserController::inTenant($tenant, function () use ($tenant, $request, $sedeId, $month, $filters) {
             if ($sedeId !== null && ! Sede::whereKey($sedeId)->exists()) {
                 $sedeId = null;
             }
 
             // Sin usuario de la empresa: ve todas las sedes.
-            return ReportController::fo127Download($tenant, new PqrsReport($month, null, $sedeId), [
+            return ReportController::fo127Download($tenant, new PqrsReport($month, null, $sedeId, $filters), [
                 'super_administrador' => $request->user()->id,
             ]);
         });

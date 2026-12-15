@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\Pqrs;
 use App\Models\Tenant;
+use App\Support\CompanyMessages;
 use App\Support\MailText;
 use Illuminate\Notifications\Messages\MailMessage;
 
@@ -27,10 +28,31 @@ class PqrsReceivedNotification extends QueuedMailNotification
 
         $date = fn ($d) => $d?->locale(app()->getLocale())->isoFormat('LL');
 
-        return $this->newMessage($this->tenant, replyToCompany: true)
+        // Textos propios de la empresa (Panel → Correos y plantillas), con
+        // sus variables; vacíos, los de la plataforma.
+        $texts = CompanyMessages::for($this->tenant)['received'];
+        $values = [
+            'nombre' => $pqrs->is_anonymous ? '' : MailText::inert($pqrs->requester_name),
+            'radicado' => $pqrs->radicado,
+            'empresa' => $this->tenant->name,
+            'tipo' => $this->tenant->pqrsTypeLabel($pqrs->type),
+            'asunto' => MailText::inert($pqrs->subject),
+            'fecha' => (string) $date($pqrs->created_at),
+            'sede' => (string) $pqrs->sede?->name,
+        ];
+        $paragraphs = fn (string $custom, string $default) => $custom !== ''
+            ? CompanyMessages::paragraphs(CompanyMessages::fill($custom, $values))
+            : [$default];
+
+        $message = $this->newMessage($this->tenant, replyToCompany: true)
             ->subject(__('portal.mail.received.subject', ['radicado' => $pqrs->radicado]))
-            ->greeting($pqrs->is_anonymous ? __('portal.mail.hello_generic') : __('portal.mail.hello', ['name' => MailText::inert($pqrs->requester_name)]))
-            ->line(__('portal.mail.received.intro'))
+            ->greeting($pqrs->is_anonymous ? __('portal.mail.hello_generic') : __('portal.mail.hello', ['name' => MailText::inert($pqrs->requester_name)]));
+
+        foreach ($paragraphs($texts['intro'], __('portal.mail.received.intro')) as $line) {
+            $message->line($line);
+        }
+
+        $message
             ->markdown('notifications::email', [
                 'highlight' => ['label' => __('portal.mail.received.radicado'), 'value' => $pqrs->radicado],
                 'details' => [
@@ -41,8 +63,14 @@ class PqrsReceivedNotification extends QueuedMailNotification
                     __('portal.mail.received.due') => $date($pqrs->due_at),
                 ],
             ])
-            ->action(__('portal.mail.received.action'), $this->tenant->portalUrl().'/consultar?radicado='.urlencode($pqrs->radicado))
-            ->line(__('portal.mail.received.outro'))
-            ->salutation(__('portal.mail.regards')."\n{$this->tenant->name}");
+            ->action(__('portal.mail.received.action'), $this->tenant->portalUrl().'/consultar?radicado='.urlencode($pqrs->radicado));
+
+        foreach ($paragraphs($texts['outro'], __('portal.mail.received.outro')) as $line) {
+            $message->line($line);
+        }
+
+        return $message->salutation($texts['signature'] !== ''
+            ? CompanyMessages::fill($texts['signature'], $values)
+            : __('portal.mail.regards')."\n{$this->tenant->name}");
     }
 }

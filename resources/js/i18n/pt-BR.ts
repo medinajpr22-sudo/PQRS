@@ -187,6 +187,9 @@ const ptBR: Dictionary = {
     'survey.thanks.title': 'Obrigado!',
     'survey.thanks.again': 'Responder outra pesquisa',
     'survey.thanks.home': 'Ir para o início',
+    'footer.rights': 'Todos os direitos reservados.',
+    'footer.social': 'Redes sociais',
+    'inst.track.title': 'Já registrou sua solicitação?',
 };
 
 export default ptBR;
