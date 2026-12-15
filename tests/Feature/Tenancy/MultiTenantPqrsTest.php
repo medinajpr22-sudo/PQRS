@@ -2517,9 +2517,9 @@ test('the super admin creates and edits company users and sedes', function () {
         return $this->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()]);
     };
 
-    // Para habilitarle la contraseña hay que darle una. (Rutas relativas: tras
-    // pedir una página de la empresa, route() armaría la URL con su dominio.)
-    $carlaUrl = route('tenants.users.update', ['tenant' => $tenant, 'user' => $carla->id], false);
+    // Para habilitarle la contraseña hay que darle una. (central(): tras pedir
+    // una página de la empresa, una URL relativa iría al dominio de la empresa.)
+    $carlaUrl = central('tenants.users.update', ['tenant' => $tenant, 'user' => $carla->id]);
     $base = ['name' => 'Carla Agente', 'email' => 'carla@omega.test', 'role' => 'agente', 'sedes' => [$neiva->id], 'is_active' => true];
 
     $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password'])->assertSessionHasErrors('password');
@@ -2533,7 +2533,7 @@ test('the super admin creates and edits company users and sedes', function () {
         ->assertRedirect(route('tenant.admin.dashboard'));
 
     // El super administrador no puede dejar la empresa sin administrador activo.
-    $asSuperAdmin()->put(route('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id], false), [
+    $asSuperAdmin()->put(central('tenants.users.update', ['tenant' => $tenant, 'user' => $admin->id]), [
         'name' => 'Admin', 'email' => 'admin@omega.test', 'role' => 'admin', 'is_active' => false,
     ])->assertSessionHasErrors('role');
     expect(tenancy()->initialized)->toBeFalse()
@@ -2541,7 +2541,10 @@ test('the super admin creates and edits company users and sedes', function () {
 
     // Al desactivar a la agente, sus PQRSF abiertas quedan libres (el
     // historial registra el cambio sin usuario: lo hizo el super administrador).
-    $this->post(portal($tenant, 'radicar'), validSubmission());
+    // La empresa tiene sedes: el formulario público pide elegir una.
+    $this->app['auth']->forgetGuards();
+    $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id]))
+        ->assertSessionHasNoErrors();
     $tenant->run(function () use ($neiva, $carla) {
         Pqrs::sole()->forceFill(['sede_id' => $neiva->id, 'assigned_to' => $carla->id])->save();
     });

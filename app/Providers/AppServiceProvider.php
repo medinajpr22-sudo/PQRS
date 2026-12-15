@@ -121,6 +121,13 @@ class AppServiceProvider extends ServiceProvider
                 ->response(TooManyAttempts::backTo('radicado', 'consultas')),
         ]);
 
+        // Ingreso con Microsoft (panel central y empresas). No lleva correo:
+        // con el límite de «login» todos los de una misma conexión (una sede
+        // detrás de un solo IP) compartirían 5 intentos por minuto. Microsoft
+        // ya verifica a la persona; esto solo frena abusos.
+        RateLimiter::for('microsoft-login', fn (Request $request) => Limit::perMinute(30)
+            ->by('microsoft-login|'.(tenant('id') ?? 'central').'|'.$request->ip()));
+
         // Ingreso del personal: por correo (adivinar una contraseña) y por
         // conexión (probar muchos correos con una contraseña común).
         RateLimiter::for('tenant-login', fn (Request $request) => [

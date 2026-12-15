@@ -32,14 +32,14 @@ Route::middleware('central')->group(function () {
     // Iniciar sesión con Microsoft (Entra ID). El callback también atiende
     // a las empresas: Microsoft solo vuelve a una URL registrada.
     Route::get('auth/microsoft', [MicrosoftLoginController::class, 'redirect'])
-        ->middleware(['guest', 'throttle:login'])
+        ->middleware(['guest', 'throttle:microsoft-login'])
         ->name('microsoft.redirect');
     Route::get('auth/microsoft/callback', [MicrosoftLoginController::class, 'callback'])
-        ->middleware('throttle:login')
+        ->middleware('throttle:microsoft-login')
         ->name('microsoft.callback');
     // Confirmar la identidad con Microsoft para las zonas protegidas.
     Route::get('auth/microsoft/confirmar', [MicrosoftLoginController::class, 'confirm'])
-        ->middleware(['auth', 'throttle:login'])
+        ->middleware(['auth', 'throttle:microsoft-login'])
         ->name('microsoft.confirm');
 
     Route::middleware('auth')->group(function () {

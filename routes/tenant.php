@@ -88,10 +88,10 @@ Route::middleware([
                 ->name('login.store');
             // Iniciar sesión con Microsoft (Entra ID).
             Route::get('login/microsoft', [AuthController::class, 'microsoftRedirect'])
-                ->middleware('throttle:tenant-login')
+                ->middleware('throttle:microsoft-login')
                 ->name('login.microsoft');
             Route::get('login/microsoft/completar', [AuthController::class, 'microsoftComplete'])
-                ->middleware('throttle:tenant-login')
+                ->middleware('throttle:microsoft-login')
                 ->name('login.microsoft.complete');
         });
 
