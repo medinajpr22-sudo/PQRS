@@ -28,6 +28,7 @@ export const ACCENT_PRESETS = [
 
 export const PANEL_PRESETS = [
     '#5b1a24',
+    '#cf3400',
     '#0f172a',
     '#1e3a8a',
     '#064e3b',
@@ -37,6 +38,8 @@ export const PANEL_PRESETS = [
 
 export const PANEL_ACCENT_PRESETS = [
     '#c62833',
+    '#cf3400',
+    '#f57d00',
     '#1d4ed8',
     '#0e7c66',
     '#c2410c',
@@ -105,9 +108,11 @@ export function ColorField({
 export function PanelThumb({
     color,
     accent,
+    highlight = accent,
 }: {
     color: string;
     accent: string;
+    highlight?: string;
 }) {
     const fg = readableTextColor(color);
     const accentFg = readableTextColor(accent);
@@ -145,7 +150,18 @@ export function PanelThumb({
                         + Nuevo
                     </span>
                 </div>
-                <div className="flex-1 rounded bg-white shadow-xs" />
+                <div className="flex flex-1 items-end gap-1 rounded bg-white p-1.5 shadow-xs">
+                    {[40, 75, 55, 100].map((h) => (
+                        <span
+                            key={h}
+                            className="flex-1 rounded-t-sm"
+                            style={{
+                                height: `${h}%`,
+                                backgroundColor: highlight,
+                            }}
+                        />
+                    ))}
+                </div>
             </div>
         </div>
     );

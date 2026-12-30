@@ -14,6 +14,7 @@ import {
 import { BarList } from '@/components/pqrs/charts';
 import { PageHeader } from '@/components/pqrs/page-header';
 import { StatCard } from '@/components/pqrs/stat-card';
+import { SurveyQrCodes } from '@/components/surveys/survey-qr-codes';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -31,9 +32,17 @@ import type {
     Option,
     SurveyCustomResult,
     SurveyKpis,
+    SurveyLink,
     SurveyObservation,
     SurveySedeRanking,
 } from '@/types';
+
+type SurveyScaleResult = {
+    key: string;
+    label: string;
+    count: number;
+    options: { label: string; value: number }[];
+};
 
 type Filters = {
     from: string;
@@ -47,12 +56,20 @@ type Props = {
     filters: Filters;
     options: { sedes: Option[]; eps: string[]; programs: string[] };
     kpis: SurveyKpis;
-    distribution: { value: number; count: number }[];
+    /** Niveles de la experiencia global (con su texto si la escala tiene textos). */
+    distribution: { value: number; count: number; label?: string }[];
+    /** Respuestas por opción de las demás preguntas base con escala con textos. */
+    scales?: SurveyScaleResult[];
     ranking: SurveySedeRanking[];
     observations: SurveyObservation[];
     custom: SurveyCustomResult[];
     enabled: boolean;
     publicUrl: string;
+    title: string;
+    /** Solo el administrador cambia las preguntas y descarga el Excel. */
+    canManage: boolean;
+    /** Enlace y QR de las sedes del agente (vacío para el administrador). */
+    links: SurveyLink[];
 };
 
 const SCALE: Record<number, string> = {
@@ -90,12 +107,20 @@ export default function SurveyDashboard({
     options,
     kpis,
     distribution,
+    scales = [],
     ranking,
     observations,
     custom,
     enabled,
     publicUrl,
+    title,
+    canManage,
+    links,
 }: Props) {
+    // Texto de cada nivel de la experiencia: el de la escala de la empresa, si tiene.
+    const experienceLabel = (value: number) =>
+        distribution.find((d) => d.value === value)?.label ?? SCALE[value] ?? String(value);
+
     const apply = (next: Partial<Filters>) => {
         const query = { ...filters, ...next };
 
@@ -124,9 +149,17 @@ export default function SurveyDashboard({
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
+                    icon={Smile}
                     title="Encuestas de satisfacción"
-                    description="Lo que responden los pacientes en la encuesta pública (enlace o QR de cada sede)."
+                    description={
+                        canManage
+                            ? 'Lo que responden los pacientes en la encuesta pública (enlace o QR de cada sede).'
+                            : options.sedes.length === 0
+                              ? 'Aún no tienes una sede asignada.'
+                              : `Lo que responden los pacientes de ${options.sedes.map((o) => o.label).join(', ')}.`
+                    }
                     actions={
+                        canManage && (
                         <div className="flex flex-wrap gap-2">
                             <Button variant="outline" asChild>
                                 <Link href={admin.surveys.edit.url()}>
@@ -141,6 +174,7 @@ export default function SurveyDashboard({
                                 </a>
                             </Button>
                         </div>
+                        )
                     }
                 />
 
@@ -150,11 +184,18 @@ export default function SurveyDashboard({
                         <p>
                             La encuesta está <strong>apagada</strong>: el enlace{' '}
                             <span className="font-mono">{publicUrl}</span> no
-                            recibe respuestas. Actívala en{' '}
-                            <Link href={admin.surveys.edit.url()} className="font-medium underline">
-                                Preguntas y QR
-                            </Link>
-                            .
+                            recibe respuestas.{' '}
+                            {canManage ? (
+                                <>
+                                    Actívala en{' '}
+                                    <Link href={admin.surveys.edit.url()} className="font-medium underline">
+                                        Preguntas y QR
+                                    </Link>
+                                    .
+                                </>
+                            ) : (
+                                'Pídele al administrador de la empresa que la active.'
+                            )}
                         </p>
                     </div>
                 )}
@@ -181,7 +222,7 @@ export default function SurveyDashboard({
                                 className="w-40"
                             />
                         </label>
-                        {options.sedes.length > 0 && (
+                        {options.sedes.length > (canManage ? 0 : 1) && (
                             <FilterSelect
                                 label="Sede"
                                 value={filters.sede}
@@ -236,7 +277,7 @@ export default function SurveyDashboard({
                         hint={
                             kpis.nps === null
                                 ? 'De -100 a +100'
-                                : `Promotores ${pct(kpis.promoters)} · detractores ${pct(kpis.detractors)}`
+                                : `Recomendaría ${pct(kpis.would_recommend)} · promotores ${pct(kpis.promoters)} · detractores ${pct(kpis.detractors)}`
                         }
                         icon={ThumbsUp}
                         tone={kpis.nps === null ? 'default' : kpis.nps >= 50 ? 'success' : kpis.nps >= 0 ? 'warning' : 'danger'}
@@ -271,7 +312,7 @@ export default function SurveyDashboard({
                         <CardContent>
                             <BarList
                                 data={distribution.map((d) => ({
-                                    label: SCALE[d.value],
+                                    label: d.label ?? SCALE[d.value] ?? String(d.value),
                                     value: d.count,
                                 }))}
                                 emptyText="Sin encuestas en este periodo"
@@ -279,66 +320,90 @@ export default function SurveyDashboard({
                         </CardContent>
                     </Card>
 
-                    <Card className="gap-0 py-0 xl:col-span-3">
-                        <CardHeader className="border-b py-5">
-                            <CardTitle className="text-base">Ranking de sedes por satisfacción</CardTitle>
-                            <CardDescription>
-                                Con los filtros de fechas, EPS y programa.
-                            </CardDescription>
-                        </CardHeader>
-                        {ranking.length === 0 ? (
-                            <p className="py-10 text-center text-sm text-muted-foreground">
-                                Sin encuestas en este periodo
-                            </p>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-sm">
-                                    <thead className="bg-muted/50 text-left text-xs text-muted-foreground uppercase">
-                                        <tr>
-                                            <th className="px-4 py-3 font-medium">#</th>
-                                            <th className="px-4 py-3 font-medium">Sede</th>
-                                            <th className="px-4 py-3 font-medium">Satisfacción</th>
-                                            <th className="px-4 py-3 text-right font-medium">NPS</th>
-                                            <th className="px-4 py-3 text-right font-medium">Derechos</th>
-                                            <th className="px-4 py-3 text-right font-medium">Farmacia</th>
-                                            <th className="px-4 py-3 text-right font-medium">Encuestas</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y tabular-nums">
-                                        {ranking.map((s, i) => (
-                                            <tr key={s.sede_id ?? 'none'}>
-                                                <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
-                                                <td className="px-4 py-2.5 font-medium">{s.name}</td>
-                                                <td className="min-w-44 px-4 py-2.5">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                                                            <div
-                                                                className={cn(
-                                                                    'h-full rounded-full',
-                                                                    (s.satisfaction ?? 0) >= 90
-                                                                        ? 'bg-emerald-500'
-                                                                        : (s.satisfaction ?? 0) >= 75
-                                                                          ? 'bg-amber-500'
-                                                                          : 'bg-red-500',
-                                                                )}
-                                                                style={{ width: `${s.satisfaction ?? 0}%` }}
-                                                            />
-                                                        </div>
-                                                        <span className="w-14 text-right">{pct(s.satisfaction)}</span>
-                                                    </div>
-                                                </td>
-                                                <td className="px-4 py-2.5 text-right">{nps(s.nps)}</td>
-                                                <td className="px-4 py-2.5 text-right">{pct(s.rights)}</td>
-                                                <td className="px-4 py-2.5 text-right">{avg(s.pharmacy)}</td>
-                                                <td className="px-4 py-2.5 text-right">{formatNumber(s.total)}</td>
+                    {canManage ? (
+                        <Card className="gap-0 py-0 xl:col-span-3">
+                            <CardHeader className="border-b py-5">
+                                <CardTitle className="text-base">Ranking de sedes por satisfacción</CardTitle>
+                                <CardDescription>
+                                    Con los filtros de fechas, EPS y programa.
+                                </CardDescription>
+                            </CardHeader>
+                            {ranking.length === 0 ? (
+                                <p className="py-10 text-center text-sm text-muted-foreground">
+                                    Sin encuestas en este periodo
+                                </p>
+                            ) : (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-sm">
+                                        <thead className="bg-muted/50 text-left text-xs text-muted-foreground uppercase">
+                                            <tr>
+                                                <th className="px-4 py-3 font-medium">#</th>
+                                                <th className="px-4 py-3 font-medium">Sede</th>
+                                                <th className="px-4 py-3 font-medium">Satisfacción</th>
+                                                <th className="px-4 py-3 text-right font-medium">NPS</th>
+                                                <th className="px-4 py-3 text-right font-medium">Derechos</th>
+                                                <th className="px-4 py-3 text-right font-medium">Farmacia</th>
+                                                <th className="px-4 py-3 text-right font-medium">Encuestas</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </Card>
+                                        </thead>
+                                        <tbody className="divide-y tabular-nums">
+                                            {ranking.map((s, i) => (
+                                                <tr key={s.sede_id ?? 'none'}>
+                                                    <td className="px-4 py-2.5 text-muted-foreground">{i + 1}</td>
+                                                    <td className="px-4 py-2.5 font-medium">{s.name}</td>
+                                                    <td className="min-w-44 px-4 py-2.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                                                                <div
+                                                                    className={cn(
+                                                                        'h-full rounded-full',
+                                                                        (s.satisfaction ?? 0) >= 90
+                                                                            ? 'bg-emerald-500'
+                                                                            : (s.satisfaction ?? 0) >= 75
+                                                                              ? 'bg-amber-500'
+                                                                              : 'bg-red-500',
+                                                                    )}
+                                                                    style={{ width: `${s.satisfaction ?? 0}%` }}
+                                                                />
+                                                            </div>
+                                                            <span className="w-14 text-right">{pct(s.satisfaction)}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right">{nps(s.nps)}</td>
+                                                    <td className="px-4 py-2.5 text-right">{pct(s.rights)}</td>
+                                                    <td className="px-4 py-2.5 text-right">{avg(s.pharmacy)}</td>
+                                                    <td className="px-4 py-2.5 text-right">{formatNumber(s.total)}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </Card>
+                    ) : (
+                        <div className="xl:col-span-3">
+                            <SurveyQrCodes links={links} title={title} enabled={enabled} />
+                        </div>
+                    )}
                 </div>
+
+                {scales.length > 0 && (
+                    <div className="grid gap-6 lg:grid-cols-2">
+                        {scales.map((q) => (
+                            <Card key={q.key}>
+                                <CardHeader>
+                                    <CardTitle className="text-base">{q.label}</CardTitle>
+                                    <CardDescription>
+                                        {formatNumber(q.count)} respuestas por opción
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <BarList data={q.options} emptyText="Sin respuestas en este periodo" />
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                )}
 
                 {custom.length > 0 && (
                     <div className="grid gap-6 lg:grid-cols-2">
@@ -355,7 +420,7 @@ export default function SurveyDashboard({
                             Observaciones recientes
                         </CardTitle>
                         <CardDescription>
-                            Las últimas {observations.length > 0 ? observations.length : ''} que dejaron los pacientes (el Excel las trae todas).
+                            Las últimas {observations.length > 0 ? observations.length : ''} que dejaron los pacientes{canManage ? ' (el Excel las trae todas)' : ''}.
                         </CardDescription>
                     </CardHeader>
                     {observations.length === 0 ? (
@@ -383,7 +448,7 @@ export default function SurveyDashboard({
                                                           : 'text-red-600',
                                                 )}
                                             >
-                                                Experiencia: {SCALE[o.experience]}
+                                                Experiencia: {experienceLabel(o.experience)}
                                             </span>
                                         )}
                                     </p>
@@ -435,16 +500,24 @@ function CustomResult({ result }: { result: SurveyCustomResult }) {
     switch (result.type) {
         case 'rating':
             body = (
-                <p className="text-sm">
-                    <span className="text-2xl font-semibold tabular-nums">{avg(result.average ?? null)}</span>
-                    <span className="ml-2 text-muted-foreground">
-                        · satisfechos {pct(result.satisfaction ?? null)}
-                    </span>
-                </p>
+                <div className="space-y-4">
+                    <p className="text-sm">
+                        <span className="text-2xl font-semibold tabular-nums">{avg(result.average ?? null)}</span>
+                        <span className="ml-2 text-muted-foreground">
+                            · satisfechos {pct(result.satisfaction ?? null)}
+                        </span>
+                    </p>
+                    {result.options && <BarList data={result.options} emptyText="Sin respuestas" />}
+                </div>
             );
             break;
         case 'nps':
-            body = <p className="text-2xl font-semibold tabular-nums">NPS {nps(result.nps ?? null)}</p>;
+            body = (
+                <div className="space-y-4">
+                    <p className="text-2xl font-semibold tabular-nums">NPS {nps(result.nps ?? null)}</p>
+                    {result.options && <BarList data={result.options} emptyText="Sin respuestas" />}
+                </div>
+            );
             break;
         case 'yes_no':
             body = <p className="text-2xl font-semibold tabular-nums">{pct(result.yes ?? null)} <span className="text-sm font-normal text-muted-foreground">respondió «Sí»</span></p>;

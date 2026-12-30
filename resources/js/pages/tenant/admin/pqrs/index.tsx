@@ -1,22 +1,36 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Download, FilePlus2, Inbox, Search, X } from 'lucide-react';
+import {
+    AlertTriangle,
+    BellRing,
+    CircleCheck,
+    Download,
+    FilePlus2,
+    Files,
+    Inbox,
+    Search,
+    UserCheck,
+    UserX,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { DueDate, DueLight, DueLightLegend } from '@/components/pqrs/due-date';
-import { FilterPills } from '@/components/pqrs/filter-pills';
+import { EmptyState } from '@/components/pqrs/empty-state';
 import { PageHeader } from '@/components/pqrs/page-header';
 import { Pagination } from '@/components/pqrs/pagination';
+import { StatCard } from '@/components/pqrs/stat-card';
 import {
     OverdueBadge,
     RiskBadge,
     StatusBadge,
 } from '@/components/pqrs/status-badge';
+import { ChannelIcon, TypeIcon } from '@/components/pqrs/type-icon';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
-import { formatDate, formatHours } from '@/lib/format';
+import { formatDate, formatHours, initials } from '@/lib/format';
 import { filtersToQuery, hasActiveFilters } from '@/lib/pqrs-filters';
 import admin from '@/routes/tenant/admin';
 import type {
@@ -45,6 +59,28 @@ type Props = {
     /** Puede registrar PQRSF que llegan por buzón, correo o escrito. */
     canRegister?: boolean;
 };
+
+/** Semáforo: abiertas en plazo, por vencer y vencidas. */
+const DUE_CARDS = [
+    {
+        value: 'on_time',
+        label: 'En plazo',
+        icon: CircleCheck,
+        tone: 'success',
+    },
+    {
+        value: 'due_soon',
+        label: 'Por vencer',
+        icon: BellRing,
+        tone: 'warning',
+    },
+    {
+        value: 'overdue',
+        label: 'Vencidas',
+        icon: AlertTriangle,
+        tone: 'danger',
+    },
+] as const;
 
 export default function PqrsIndex({
     pqrs,
@@ -78,6 +114,7 @@ export default function PqrsIndex({
     };
 
     const hasFilters = hasActiveFilters(filters);
+    const due = filters.due || (filters.overdue ? 'overdue' : '');
 
     return (
         <>
@@ -85,6 +122,7 @@ export default function PqrsIndex({
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
+                    icon={isMine ? UserCheck : Inbox}
                     title={isMine ? 'Mis PQRSF' : 'Solicitudes PQRSF'}
                     description={
                         isMine
@@ -96,8 +134,7 @@ export default function PqrsIndex({
                             {canRegister && (
                                 <Button
                                     asChild
-                                    variant="outline"
-                                    className="h-11 rounded-xl px-5 font-bold"
+                                    className="h-11 rounded-xl px-5 font-bold shadow-sm"
                                 >
                                     <Link href={admin.pqrs.create()}>
                                         <FilePlus2 />
@@ -108,7 +145,8 @@ export default function PqrsIndex({
                             {canExport && (
                                 <Button
                                     asChild
-                                    className="h-11 rounded-xl px-5 font-bold shadow-md"
+                                    variant="outline"
+                                    className="h-11 rounded-xl bg-card px-5 font-bold"
                                 >
                                     {/* Descarga lo que se ve: con los mismos filtros. */}
                                     <a
@@ -125,74 +163,82 @@ export default function PqrsIndex({
                     }
                 />
 
-                <FilterPills
-                    label="Responsable"
-                    options={[
-                        { value: null, label: 'Todas', count: counts.all },
-                        { value: 'me', label: 'Mis PQRSF', count: counts.mine },
-                        {
-                            value: 'none',
-                            label: 'Sin responsable',
-                            count: counts.none,
-                        },
-                    ]}
-                    value={
-                        filters.assigned === 'me' || filters.assigned === 'none'
-                            ? filters.assigned
-                            : null
-                    }
-                    onChange={(assigned) => apply({ assigned: assigned ?? '' })}
-                />
-
-                {dueCounts && (
-                    <FilterPills
-                        label="Semáforo"
-                        options={[
-                            { value: null, label: 'Todas' },
-                            {
-                                value: 'on_time',
-                                label: 'En plazo',
-                                count: dueCounts.on_time,
-                            },
-                            {
-                                value: 'due_soon',
-                                label: 'Por vencer',
-                                count: dueCounts.due_soon,
-                            },
-                            {
-                                value: 'overdue',
-                                label: 'Vencidas',
-                                count: dueCounts.overdue,
-                            },
-                        ]}
-                        value={
-                            filters.due ||
-                            (filters.overdue ? 'overdue' : null)
-                        }
-                        onChange={(due) =>
-                            apply({ due: due ?? '', overdue: false })
+                {/* Las cifras también filtran: un clic muestra solo esas. */}
+                <div
+                    role="group"
+                    aria-label="Filtros rápidos"
+                    className="grid grid-cols-2 gap-3 md:grid-cols-3 min-[1400px]:grid-cols-6"
+                >
+                    <StatCard
+                        label="Todas"
+                        value={counts.all}
+                        icon={Files}
+                        active={!filters.assigned && !due}
+                        onClick={() =>
+                            apply({ assigned: '', due: '', overdue: false })
                         }
                     />
-                )}
+                    <StatCard
+                        label="Mis PQRSF"
+                        value={counts.mine}
+                        icon={UserCheck}
+                        tone="brand"
+                        active={isMine}
+                        onClick={() => apply({ assigned: isMine ? '' : 'me' })}
+                    />
+                    <StatCard
+                        label="Sin responsable"
+                        value={counts.none}
+                        icon={UserX}
+                        active={filters.assigned === 'none'}
+                        onClick={() =>
+                            apply({
+                                assigned:
+                                    filters.assigned === 'none' ? '' : 'none',
+                            })
+                        }
+                    />
+                    {dueCounts &&
+                        DUE_CARDS.map((card) => (
+                            <StatCard
+                                key={card.value}
+                                label={card.label}
+                                value={dueCounts[card.value]}
+                                icon={card.icon}
+                                tone={card.tone}
+                                active={due === card.value}
+                                onClick={() =>
+                                    apply({
+                                        due:
+                                            due === card.value
+                                                ? ''
+                                                : card.value,
+                                        overdue: false,
+                                    })
+                                }
+                            />
+                        ))}
+                </div>
 
                 <Card className="gap-0 py-0">
-                    <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
+                    <div className="grid gap-3 border-b p-4">
                         <form
-                            className="relative flex-1"
+                            className="relative"
+                            role="search"
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 apply({ search });
                             }}
                         >
-                            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
                             <Input
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
                                 placeholder="Buscar por radicado, nombre, correo, documento o asunto…"
-                                className="pl-9"
+                                className="h-11 rounded-xl pl-10"
                             />
                         </form>
-                        <div className="flex flex-wrap items-center gap-3">
+                        <div className="grid grid-cols-2 items-center gap-3 max-sm:[&>*]:w-full sm:flex sm:flex-wrap [&_button]:rounded-lg [&_select]:rounded-lg">
                             <NativeSelect
                                 aria-label="Estado"
                                 value={filters.status ?? ''}
@@ -222,7 +268,9 @@ export default function PqrsIndex({
                                 }
                                 className="w-44"
                             >
-                                <option value="">Todas las clasificaciones</option>
+                                <option value="">
+                                    Todas las clasificaciones
+                                </option>
                                 {types.map((t) => (
                                     <option key={t.value} value={t.value}>
                                         {t.label}
@@ -323,7 +371,7 @@ export default function PqrsIndex({
                                 }
                                 className="w-38"
                             />
-                            <span className="text-sm text-muted-foreground">
+                            <span className="text-sm text-muted-foreground max-sm:hidden">
                                 a
                             </span>
                             <Input
@@ -377,55 +425,76 @@ export default function PqrsIndex({
 
                     <DueLightLegend className="border-b px-4 py-2.5" />
 
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
+                    {/* Ancho fijo: la tabla nunca pasa del ancho de la tarjeta (sin
+                        barra lateral). Las columnas aparecen según el espacio; en
+                        pantallas angostas el solicitante y el canal van bajo el
+                        radicado, y el vencimiento bajo el estado. */}
+                    {pqrs.data.length === 0 && (
+                        <EmptyState
+                            title={
+                                hasFilters
+                                    ? 'No hay solicitudes con estos filtros'
+                                    : 'Aún no hay solicitudes'
+                            }
+                            text={
+                                hasFilters
+                                    ? 'Prueba con otros filtros o mira todas las solicitudes.'
+                                    : 'Las que se radiquen en el portal o registres aquí aparecerán en esta lista.'
+                            }
+                        >
+                            {hasFilters && (
+                                <Button variant="outline" asChild>
+                                    <Link href={admin.pqrs.index()}>
+                                        <Files />
+                                        Ver todas
+                                    </Link>
+                                </Button>
+                            )}
+                            {canRegister && (
+                                <Button asChild>
+                                    <Link href={admin.pqrs.create()}>
+                                        <FilePlus2 />
+                                        Registrar PQRSF
+                                    </Link>
+                                </Button>
+                            )}
+                        </EmptyState>
+                    )}
+                    <div
+                        className={
+                            pqrs.data.length === 0 ? 'hidden' : '@container'
+                        }
+                    >
+                        <table className="w-full table-fixed text-sm">
                             <thead className="bg-muted/50 text-left text-xs text-muted-foreground uppercase">
                                 <tr>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="py-3 pr-3 pl-4 font-medium @3xl:w-60">
                                         Radicado
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="hidden px-3 py-3 font-medium @3xl:table-cell">
                                         Solicitante
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
-                                        Asunto
+                                    <th className="hidden w-36 px-3 py-3 font-medium @3xl:table-cell">
+                                        Canal
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="w-36 px-3 py-3 font-medium">
                                         Estado
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="hidden w-36 px-3 py-3 font-medium @5xl:table-cell">
                                         Responsable
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="hidden w-36 px-3 py-3 font-medium @6xl:table-cell">
                                         Recibida
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="hidden w-24 px-3 py-3 font-medium @7xl:table-cell">
                                         Abierta
                                     </th>
-                                    <th className="px-4 py-3 font-medium">
+                                    <th className="hidden w-36 px-3 py-3 font-medium @3xl:table-cell @7xl:w-52">
                                         Vence
                                     </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
-                                {pqrs.data.length === 0 && (
-                                    <tr>
-                                        <td
-                                            colSpan={8}
-                                            className="px-4 py-16 text-center"
-                                        >
-                                            <Inbox className="mx-auto size-8 text-muted-foreground" />
-                                            <p className="mt-2 font-medium">
-                                                No hay solicitudes
-                                            </p>
-                                            <p className="text-sm text-muted-foreground">
-                                                {hasFilters
-                                                    ? 'Prueba con otros filtros.'
-                                                    : 'Las solicitudes radicadas en el portal aparecerán aquí.'}
-                                            </p>
-                                        </td>
-                                    </tr>
-                                )}
                                 {pqrs.data.map((p) => (
                                     <tr
                                         key={p.id}
@@ -436,47 +505,80 @@ export default function PqrsIndex({
                                             )
                                         }
                                     >
-                                        <td className="px-4 py-3 whitespace-nowrap">
+                                        <td className="py-3 pr-3 pl-4">
                                             <div className="flex items-start gap-3">
-                                                <DueLight
-                                                    pqrs={p}
-                                                    className="mt-0.5"
-                                                />
-                                                <div>
+                                                <span className="relative">
+                                                    <TypeIcon type={p.type} />
+                                                    <DueLight
+                                                        pqrs={p}
+                                                        className="absolute -top-1 -right-1 ring-2 ring-card"
+                                                    />
+                                                </span>
+                                                <div className="min-w-0">
                                                     <Link
                                                         href={admin.pqrs.show(
                                                             p.radicado,
                                                         )}
-                                                        className="font-mono text-xs font-semibold hover:underline"
+                                                        className="font-mono text-xs font-semibold break-words hover:underline"
                                                         onClick={(e) =>
                                                             e.stopPropagation()
                                                         }
                                                     >
                                                         {p.radicado}
                                                     </Link>
-                                                    <p className="text-xs text-muted-foreground">
+                                                    <p className="text-xs break-words text-muted-foreground">
                                                         {p.type_label}
                                                         {' · '}
                                                         {p.sede?.name ??
                                                             'Sin sede'}
                                                     </p>
+                                                    <p className="truncate text-xs text-muted-foreground @3xl:hidden">
+                                                        {p.requester_name}
+                                                    </p>
+                                                    <p className="text-xs text-muted-foreground @3xl:hidden">
+                                                        Canal:{' '}
+                                                        {p.channel_label ?? '—'}
+                                                    </p>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="max-w-48 px-4 py-3">
-                                            <p className="truncate font-medium">
-                                                {p.requester_name}
-                                            </p>
-                                            <p className="truncate text-xs text-muted-foreground">
-                                                {p.requester_email}
-                                            </p>
+                                        <td className="hidden px-3 py-3 @3xl:table-cell">
+                                            <div className="flex items-center gap-3">
+                                                <span
+                                                    aria-hidden
+                                                    className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-(--panel-tint) text-[11px] font-bold text-(--panel-ink) @5xl:flex"
+                                                >
+                                                    {initials(p.requester_name)}
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <p
+                                                        className="truncate font-medium"
+                                                        title={
+                                                            p.requester_email ??
+                                                            undefined
+                                                        }
+                                                    >
+                                                        {p.requester_name}
+                                                    </p>
+                                                    <p
+                                                        className="truncate text-xs text-muted-foreground"
+                                                        title={p.subject}
+                                                    >
+                                                        {p.subject}
+                                                    </p>
+                                                </div>
+                                            </div>
                                         </td>
-                                        <td className="max-w-72 px-4 py-3">
-                                            <p className="truncate">
-                                                {p.subject}
-                                            </p>
+                                        <td className="hidden px-3 py-3 @3xl:table-cell">
+                                            <span className="flex items-center gap-2">
+                                                <ChannelIcon
+                                                    channel={p.channel}
+                                                    className="text-(--panel-ink)"
+                                                />
+                                                {p.channel_label ?? '—'}
+                                            </span>
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-3 py-3">
                                             <div className="flex flex-col items-start gap-1">
                                                 <StatusBadge
                                                     status={p.status}
@@ -491,15 +593,28 @@ export default function PqrsIndex({
                                                         label={
                                                             p.risk_label ?? ''
                                                         }
+                                                        className="whitespace-normal"
                                                     />
                                                 )}
+                                                <DueDate
+                                                    dueAt={p.due_at}
+                                                    overdue={p.is_overdue}
+                                                    open={
+                                                        p.status ===
+                                                            'radicada' ||
+                                                        p.status ===
+                                                            'en_tramite'
+                                                    }
+                                                    className="text-xs @3xl:hidden"
+                                                />
                                             </div>
                                         </td>
-                                        <td className="max-w-40 px-4 py-3">
+                                        <td className="hidden px-3 py-3 @5xl:table-cell">
                                             <p
+                                                title={p.assignee?.name}
                                                 className={
                                                     p.assignee
-                                                        ? 'truncate'
+                                                        ? 'line-clamp-3 break-words'
                                                         : 'truncate text-muted-foreground'
                                                 }
                                             >
@@ -507,12 +622,12 @@ export default function PqrsIndex({
                                                     'Sin asignar'}
                                             </p>
                                         </td>
-                                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                                        <td className="hidden px-3 py-3 tabular-nums @6xl:table-cell">
                                             {formatDate(
                                                 p.received_at ?? p.created_at,
                                             )}
                                         </td>
-                                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                                        <td className="hidden px-3 py-3 whitespace-nowrap tabular-nums @7xl:table-cell">
                                             {p.hours_open !== undefined && (
                                                 <span
                                                     title={
@@ -537,7 +652,7 @@ export default function PqrsIndex({
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-4 py-3 whitespace-nowrap">
+                                        <td className="hidden px-3 py-3 @3xl:table-cell">
                                             <DueDate
                                                 dueAt={p.due_at}
                                                 overdue={p.is_overdue}

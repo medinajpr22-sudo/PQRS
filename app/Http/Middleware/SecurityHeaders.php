@@ -35,6 +35,17 @@ class SecurityHeaders
         $headers = $response->headers;
 
         $headers->set('X-Content-Type-Options', 'nosniff');
+
+        // Vista previa de un archivo (AttachmentController::preview): solo la
+        // puede incrustar la misma app, y no lleva la política de las páginas
+        // porque bloquearía el visor de PDF del navegador.
+        if ($headers->get('X-Frame-Options') === 'SAMEORIGIN') {
+            $headers->set('Referrer-Policy', 'no-referrer');
+            $headers->set('Content-Security-Policy', "frame-ancestors 'self'");
+
+            return $response;
+        }
+
         $headers->set('X-Frame-Options', 'DENY');
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');

@@ -34,8 +34,8 @@ import type {
 } from '@/types';
 
 export const QUESTION_TYPES: Record<SurveyQuestionType, { label: string; hint: string }> = {
-    rating: { label: 'Escala con caritas (1 a 5)', hint: 'Muy buena, Buena, Regular, Mala, Muy mala' },
-    nps: { label: 'Recomendación (0 a 10)', hint: 'Se mide como NPS' },
+    rating: { label: 'Escala (caritas de 1 a 5 o con textos)', hint: 'Muy buena, Buena, Regular, Mala, Muy mala' },
+    nps: { label: 'Recomendación (0 a 10 o con textos)', hint: 'Se mide como NPS' },
     yes_no: { label: 'Sí / No', hint: '' },
     choice: { label: 'Una opción de una lista', hint: 'Escribe una opción por línea' },
     text: { label: 'Texto libre', hint: '' },
@@ -51,6 +51,11 @@ const BUILTIN_ROLE: Record<string, string> = {
     pharmacy: 'Promedio de farmacia',
     observations: 'Observaciones recientes',
 };
+
+/** Escalas y recomendación: admiten textos propios y «No aplica». */
+function isScale(type: SurveyQuestionType): boolean {
+    return type === 'rating' || type === 'nps';
+}
 
 function newKey(): string {
     return `q_${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
@@ -109,6 +114,7 @@ export function SurveyEditor({
                 enabled: true,
                 builtin: false,
                 allow_na: false,
+                na_label: '',
                 options: newType === 'choice' ? ['', ''] : [],
             },
         ]);
@@ -353,13 +359,17 @@ function QuestionRow({
                     aria-invalid={!!e('label')}
                 />
                 <InputError message={e('label')} />
-                <Input
+                <Textarea
+                    rows={q.help.length > 120 ? 3 : 1}
                     value={q.help}
-                    maxLength={300}
+                    maxLength={600}
                     placeholder={fallback?.help || 'Ayuda o aclaración (opcional)'}
                     onChange={(ev) => onChange({ help: ev.target.value })}
                     aria-label={`Ayuda de la pregunta ${index + 1}`}
+                    aria-invalid={!!e('help')}
+                    className="min-h-9"
                 />
+                <InputError message={e('help')} />
             </div>
 
             {!q.builtin && (
@@ -371,8 +381,16 @@ function QuestionRow({
                             const type = ev.target.value as SurveyQuestionType;
                             onChange({
                                 type,
-                                options: type === 'choice' && q.options.length === 0 ? ['', ''] : q.options,
-                                allow_na: type === 'rating' ? q.allow_na : false,
+                                // Las opciones de una lista no sirven como textos de una escala.
+                                options:
+                                    type === 'choice'
+                                        ? q.type === 'choice' && q.options.length > 0
+                                            ? q.options
+                                            : ['', '']
+                                        : isScale(type) && isScale(q.type)
+                                          ? q.options
+                                          : [],
+                                allow_na: isScale(type) ? q.allow_na : false,
                             });
                         }}
                     >
@@ -398,19 +416,71 @@ function QuestionRow({
                 </div>
             )}
 
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            {isScale(q.type) && (
+                <div className="grid gap-2">
+                    <Label className="text-xs">
+                        Textos de la escala (opcional)
+                    </Label>
+                    <Textarea
+                        rows={Math.max(2, Math.min(5, q.options.length))}
+                        value={q.options.join('\n')}
+                        placeholder={
+                            q.type === 'nps'
+                                ? 'Definitivamente sí\nProbablemente sí\nProbablemente no\nDefinitivamente no'
+                                : 'Siempre\nCasi siempre\nUsualmente no\nNunca'
+                        }
+                        onChange={(ev) =>
+                            onChange({
+                                options:
+                                    ev.target.value === ''
+                                        ? []
+                                        : ev.target.value.split('\n'),
+                            })
+                        }
+                        aria-label={`Textos de la escala de la pregunta ${index + 1}`}
+                        aria-invalid={!!optionsError}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                        De 2 a 5 opciones, una por línea y de la mejor a la peor.
+                        Vacío ={' '}
+                        {q.type === 'nps'
+                            ? 'números del 0 al 10'
+                            : 'caritas de Muy buena a Muy mala'}
+                        . Los indicadores del tablero siguen funcionando: la
+                        primera opción es la mejor.
+                    </p>
+                    <InputError message={optionsError} />
+                </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                 <Toggle checked={q.enabled} onChange={(v) => onChange({ enabled: v })}>
                     Mostrar en la encuesta
                 </Toggle>
                 <Toggle checked={q.required} onChange={(v) => onChange({ required: v })} disabled={!q.enabled}>
                     Obligatoria
                 </Toggle>
-                {q.type === 'rating' && (
+                {isScale(q.type) && (
                     <Toggle checked={q.allow_na} onChange={(v) => onChange({ allow_na: v })} disabled={!q.enabled}>
                         Opción «No aplica»
                     </Toggle>
                 )}
+                {isScale(q.type) && q.allow_na && (
+                    <label className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">Texto:</span>
+                        <Input
+                            value={q.na_label ?? ''}
+                            maxLength={40}
+                            placeholder="No aplica"
+                            onChange={(ev) => onChange({ na_label: ev.target.value })}
+                            className="h-8 w-40"
+                            aria-label={`Texto de «No aplica» de la pregunta ${index + 1}`}
+                            aria-invalid={!!e('na_label')}
+                        />
+                    </label>
+                )}
             </div>
+            <InputError message={e('na_label')} />
         </div>
     );
 }

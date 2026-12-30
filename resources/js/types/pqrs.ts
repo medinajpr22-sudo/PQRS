@@ -22,6 +22,8 @@ export type TenantTheme = {
     /** Panel administrativo de la empresa: menú lateral y botones. */
     panel_color: string;
     panel_accent: string;
+    /** Íconos y gráficas del panel; vacío = el de los botones. */
+    panel_highlight?: string | null;
     font: string;
     logo_path: string | null;
     logo_url: string | null;
@@ -117,9 +119,11 @@ export type FormSchema = {
     services: string[];
     privacy_policy_url: string;
     privacy_text: string;
-    /** Plazo de cada nivel de riesgo (vital, priorizado, simple). */
+    /** Plazo de cada nivel de riesgo (vital de un menor, vital, priorizado, simple). */
     risk_sla: Record<string, Sla>;
     radicado_format: RadicadoFormat;
+    /** Cargo con el que se muestra el responsable; vacío = su nombre. */
+    assignee_label: string;
     catalogs: Catalogs;
 };
 
@@ -186,6 +190,8 @@ export type PqrsListItem = {
     /** Cuándo se recibió (el plazo se cuenta desde aquí). */
     received_at?: string;
     channel?: string;
+    /** Medio por el que llegó: «Página web», «Buzón de sugerencias»… */
+    channel_label?: string | null;
     due_at: string | null;
     is_overdue: boolean;
     /** Semáforo calculado en el servidor. */
@@ -232,7 +238,7 @@ export type PqrsDeletionItem = {
     deleted_at: string;
 };
 
-export type RiskLevel = 'simple' | 'priorizado' | 'vital';
+export type RiskLevel = 'simple' | 'priorizado' | 'vital' | 'vital_menor';
 
 /** Nivel de riesgo de un reclamo en salud (Supersalud). */
 export type RiskLevelOption = {
@@ -281,8 +287,12 @@ export type SedeOption = { value: number; label: string };
 export type SedeRow = {
     id: number;
     name: string;
+    /** Ciudad: el portal la pide antes que la sede. */
+    city: string | null;
     /** Código para el radicado por sede (p. ej. «33»). */
     code: string | null;
+    /** País (ISO): sus festivos no cuentan como días hábiles. */
+    country: string;
     is_active: boolean;
     agents_count: number;
     open_pqrs_count: number;
@@ -348,10 +358,21 @@ export type SurveyQuestion = {
     label: string;
     help: string;
     required: boolean;
+    /**
+     * Opciones de una pregunta de lista o, en escalas y recomendación, los
+     * textos de la escala (de la mejor a la peor; vacío = caritas o 0 a 10).
+     */
     options: string[];
-    /** Muestra «No aplica» (escalas). */
+    /** Muestra «No aplica» (escalas y recomendación). */
     allow_na: boolean;
+    /** Texto del botón «No aplica» (vacío = «No aplica»), p. ej. «No responde». */
+    na_label: string;
+    /** Escala con textos lista para mostrar (solo en la encuesta pública). */
+    scale?: SurveyScaleLevel[];
 };
+
+/** Una opción de una escala con textos y el valor que se guarda. */
+export type SurveyScaleLevel = { value: number; label: string };
 
 /** Pregunta tal como la edita el administrador. */
 export type SurveyQuestionSetting = SurveyQuestion & {
@@ -382,7 +403,7 @@ export type PublicSurvey = {
     title: string;
     intro: string;
     questions: SurveyQuestion[];
-    sedes: { value: number; label: string }[];
+    sedes: { value: number; label: string; city: string | null }[];
     eps: string[];
     programs: string[];
 };
@@ -393,6 +414,8 @@ export type SurveyKpis = {
     nps: number | null;
     promoters: number | null;
     detractors: number | null;
+    /** % que recomendaría la institución (7 o más). */
+    would_recommend: number | null;
     rights: number | null;
     experience: number | null;
     humanization: number | null;

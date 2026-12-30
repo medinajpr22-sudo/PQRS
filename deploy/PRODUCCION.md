@@ -19,6 +19,20 @@ Internet ──443──► nginx del servidor (HTTPS) ──► 127.0.0.1:8080 
 - La app entra a PostgreSQL con un usuario **sin superusuario**: solo puede
   crear las bases de las empresas.
 
+## Antes de empezar
+
+| Se necesita | Quién lo entrega |
+|---|---|
+| Servidor Ubuntu 24.04 o Debian 12, con 2 CPU, 4 GB de RAM y 40 GB de disco como punto de partida | Infraestructura |
+| Dominio con dos registros DNS: `pqrs.tudominio.com` y `*.pqrs.tudominio.com` | Quien administra el DNS |
+| Certificado que cubra los dos (paso 3) | Infraestructura |
+| Buzón y app de Microsoft 365 ([guía](../docs/correo-microsoft-365.md)) | Administrador de Microsoft 365 |
+| Salida a internet por el puerto 443 hacia `login.microsoftonline.com` y `graph.microsoft.com` | Redes |
+| Acceso al repositorio y la fuente Circe Rounded (no está en Git) | Desarrollo |
+
+Para revisar la aplicación antes de publicarla: [documentación técnica](../docs/DOCUMENTACION-TECNICA.md).
+Los datos de prueba del computador de desarrollo **no se copian**: el servidor arranca con una base vacía.
+
 ---
 
 ## 1. Preparar el servidor
@@ -160,9 +174,46 @@ la verificación en dos pasos o una passkey desde *Configuración → Seguridad*
 
 - `https://pqrs.tudominio.com` abre el login; `http://` redirige a `https://`.
 - Crea una empresa con dominio `empresa.pqrs.tudominio.com` y ábrela.
-- Correo: `docker compose exec web php artisan pqrs:probar-correo tu@correo.com`
 - Desde tu PC, la base NO debe responder: `nc -zv tu-servidor 5432` → falla.
 - La app tampoco directa: `nc -zv tu-servidor 8080` → falla.
+
+### Configurar la empresa
+
+1. En el panel central, crea la empresa y anota su id (también sale con `docker compose exec web php artisan tenants:list`).
+2. Carga las sedes, los plazos, los catálogos y la encuesta de Salud Renal:
+
+   ```bash
+   docker compose exec -u www-data web php artisan pqrs:configurar-salud ID-EMPRESA
+   ```
+
+   Para actualizar después **solo las sedes**, sin tocar lo demás:
+
+   ```bash
+   docker compose exec -u www-data web php artisan pqrs:configurar-salud ID-EMPRESA --solo-sedes --quitar-otras
+   ```
+
+3. Sube el logo y crea los usuarios con sus sedes.
+
+### Probar los correos
+
+```bash
+docker compose exec worker php artisan pqrs:probar-correo tu@correo.com --empresa=ID-EMPRESA
+```
+
+El correo debe llegar con el logo de la empresa. Luego radica una solicitud en el portal con tu correo y respóndela desde el panel: deben llegarte el radicado y la respuesta.
+
+Si no llega:
+
+| Revisa | Cómo |
+|---|---|
+| Que el worker esté corriendo | `docker compose ps worker` |
+| El error, si lo hubo | `docker compose logs worker --tail 100` |
+| Correos que ya no se reintentan | `docker compose exec web php artisan queue:failed` |
+| Reenviarlos después de corregir | `docker compose exec web php artisan queue:retry all` |
+| Que la solicitud tenga correo del peticionario | Detalle de la solicitud. Sin correo no se envía nada |
+| Correo no deseado y tope de 3 acuses diarios por dirección en el portal | Documentación técnica, sección 5 |
+
+El secreto de Microsoft **vence**: anota la fecha y renuévalo antes, o dejarán de salir todos los correos.
 
 ## 7. Respaldos
 
@@ -294,6 +345,16 @@ docker compose up -d --build       # la web migra al arrancar
 docker image prune -f
 ```
 
+### Si la versión nueva falla
+
+```bash
+git log --oneline -5               # busca la versión anterior
+git checkout VERSION-ANTERIOR
+docker compose up -d --build
+```
+
+Esto devuelve el código, no la base. Si la versión nueva cambió tablas y la anterior no funciona con ellas, restaura también el respaldo que sacaste antes de actualizar.
+
 ## Lista de verificación de seguridad
 
 - [ ] `APP_DEBUG=false`, `APP_ENV=production`, `SESSION_SECURE_COOKIE=true`
@@ -305,4 +366,5 @@ docker image prune -f
 - [ ] Solo los puertos 22, 80 y 443 abiertos; SSH sin contraseña
 - [ ] `nc -zv tu-servidor 5432` y `8080` fallan desde afuera
 - [ ] Respaldos diarios copiados fuera del servidor y probados
+- [ ] Correo de prueba recibido, con logo, y fecha de vencimiento del secreto anotada
 - [ ] Certificado se renueva solo: `sudo certbot renew --dry-run`

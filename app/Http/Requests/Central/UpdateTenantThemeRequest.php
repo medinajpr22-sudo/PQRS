@@ -27,6 +27,8 @@ class UpdateTenantThemeRequest extends FormRequest
             'accent_color' => $hex,
             'panel_color' => ['sometimes', ...$hex],
             'panel_accent' => ['sometimes', ...$hex],
+            // Vacío = usa el color de los botones.
+            'panel_highlight' => ['sometimes', 'nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'font' => ['required', Rule::in(array_keys(TenantDefaults::FONTS))],
             'hero_title' => ['required', 'string', 'max:120'],
             'hero_subtitle' => ['nullable', 'string', 'max:300'],
@@ -61,6 +63,7 @@ class UpdateTenantThemeRequest extends FormRequest
             'accent_color' => 'color de acento',
             'panel_color' => 'color del menú del panel',
             'panel_accent' => 'color de botones del panel',
+            'panel_highlight' => 'color de íconos del panel',
             'font' => 'tipografía',
             'hero_title' => 'título',
             'hero_subtitle' => 'subtítulo',

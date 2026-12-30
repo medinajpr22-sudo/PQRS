@@ -2,7 +2,6 @@
 
 namespace App\Notifications;
 
-use App\Enums\RiskLevel;
 use App\Models\Pqrs;
 use App\Models\Tenant;
 use App\Models\User;
@@ -34,7 +33,7 @@ class NewPqrsForSedeNotification extends QueuedMailNotification
     {
         $pqrs = $this->pqrs->loadMissing('sede');
         $sede = $pqrs->sede?->name;
-        $vital = $pqrs->risk_level === RiskLevel::Vital;
+        $vital = $pqrs->risk_level?->isVital() ?? false;
 
         return $this->newMessage($this->tenant)
             ->subject(($vital ? '[Riesgo vital] ' : '')

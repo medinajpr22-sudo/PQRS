@@ -25,6 +25,7 @@ export default function TenantAdminLayout({
             <PanelColors
                 color={tenant?.theme.panel_color}
                 accent={tenant?.theme.panel_accent}
+                highlight={tenant?.theme.panel_highlight}
             />
             <TenantAdminSidebar />
             <AppContent

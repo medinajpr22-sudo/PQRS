@@ -13,7 +13,11 @@ use DateTimeInterface;
  * Cada tipo de solicitud tiene un plazo en días hábiles, días calendario u
  * horas (form_schema.types.*.sla_days + sla_unit). Los reclamos con nivel de
  * riesgo (Supersalud) usan el plazo de su nivel (form_schema.risk_sla):
- * por defecto vital 24 h, priorizado 48 h y simple 72 h.
+ * por defecto riesgo vital de un menor de edad 8 h, vital 24 h, priorizado
+ * 48 h y simple 72 h.
+ *
+ * Los días hábiles se cuentan con los festivos del país de la sede
+ * (Colombia por defecto; ver BusinessDays).
  */
 class Sla
 {
@@ -36,6 +40,7 @@ class Sla
     public static function defaultRiskSla(): array
     {
         return [
+            RiskLevel::VitalMenor->value => ['value' => 8, 'unit' => self::HOURS],
             RiskLevel::Vital->value => ['value' => 24, 'unit' => self::HOURS],
             RiskLevel::Priorizado->value => ['value' => 48, 'unit' => self::HOURS],
             RiskLevel::Simple->value => ['value' => 72, 'unit' => self::HOURS],
@@ -59,19 +64,20 @@ class Sla
         }
 
         $config = collect($schema['types'] ?? [])->firstWhere('key', $type) ?? [];
+        $default = PqrsType::tryFrom($type)?->defaultSla() ?? ['value' => 15, 'unit' => self::BUSINESS_DAYS];
 
-        return self::normalize(
-            $config['sla_days'] ?? PqrsType::tryFrom($type)?->defaultSlaDays(),
-            $config['sla_unit'] ?? null,
-        );
+        return isset($config['sla_days'])
+            ? self::normalize($config['sla_days'], $config['sla_unit'] ?? null)
+            : self::normalize($default['value'], $default['unit']);
     }
 
     /**
-     * Fecha y hora de vencimiento contando desde $from.
+     * Fecha y hora de vencimiento contando desde $from. $country es el
+     * país de la sede (sus festivos no cuentan como días hábiles).
      *
      * @param  array{value: int, unit: string}  $sla
      */
-    public static function dueAt(DateTimeInterface $from, array $sla): CarbonImmutable
+    public static function dueAt(DateTimeInterface $from, array $sla, ?string $country = null): CarbonImmutable
     {
         $from = CarbonImmutable::instance($from);
 
@@ -80,7 +86,7 @@ class Sla
             self::HOURS => $from->addHours($sla['value']),
             // Días calendario: vence al final del día.
             self::CALENDAR_DAYS => $from->addDays($sla['value'])->endOfDay(),
-            default => BusinessDays::add($from, $sla['value']),
+            default => BusinessDays::add($from, $sla['value'], $country),
         };
     }
 
@@ -109,9 +115,9 @@ class Sla
      * @param  array{value: int, unit: string}  $sla
      * @return array{due_at: CarbonImmutable, warn_at: CarbonImmutable}
      */
-    public static function deadlines(DateTimeInterface $from, array $sla): array
+    public static function deadlines(DateTimeInterface $from, array $sla, ?string $country = null): array
     {
-        $due = self::dueAt($from, $sla);
+        $due = self::dueAt($from, $sla, $country);
 
         return ['due_at' => $due, 'warn_at' => self::warnAt($from, $due)];
     }

@@ -15,6 +15,10 @@ use Illuminate\Support\Str;
  *
  * Un texto vacío en una pregunta base usa el texto por defecto en el idioma
  * del portal (lang/{idioma}/survey.php).
+ *
+ * Las escalas y la recomendación pueden llevar sus propias opciones con
+ * texto (las del formato institucional: «Definitivamente sí…», «Siempre,
+ * Casi siempre…»): ver SCALE_VALUES.
  */
 class SurveyDefaults
 {
@@ -34,6 +38,42 @@ class SurveyDefaults
     public const TYPES = [self::RATING, self::NPS, self::YES_NO, self::CHOICE, self::TEXT];
 
     public const MAX_CUSTOM = 15;
+
+    /**
+     * Escala con textos (opcional) de las preguntas de escala y de
+     * recomendación: de 2 a 5 opciones, de la mejor a la peor (p. ej.
+     * «Siempre, Casi siempre, Usualmente no, Nunca»). Sin textos se usan las
+     * caritas de 1 a 5 o la recomendación de 0 a 10.
+     */
+    public const MIN_SCALE = 2;
+
+    public const MAX_SCALE = 5;
+
+    /** Texto máximo del botón «No aplica» (p. ej. «No responde»). */
+    public const MAX_NA_LABEL = 40;
+
+    /**
+     * Valor que se guarda por cada opción de una escala con textos, de la
+     * mejor a la peor. Se reparten sobre la misma escala de siempre (1 a 5
+     * o 0 a 10) para que los indicadores sigan sirviendo: «satisfecho» es 4
+     * o más, promotor 9 o más y detractor 6 o menos.
+     *
+     * @var array<string, array<int, list<int>>>
+     */
+    public const SCALE_VALUES = [
+        self::RATING => [
+            5 => [5, 4, 3, 2, 1],
+            4 => [5, 4, 2, 1],
+            3 => [5, 3, 1],
+            2 => [5, 1],
+        ],
+        self::NPS => [
+            5 => [10, 8, 5, 3, 0],
+            4 => [10, 8, 3, 0],
+            3 => [10, 5, 0],
+            2 => [10, 0],
+        ],
+    ];
 
     /**
      * Preguntas base, en su orden: llave => [tipo, obligatoria, admite «No aplica»].
@@ -84,7 +124,85 @@ class SurveyDefaults
             'builtin' => true,
             'options' => [],
             'allow_na' => $allowNa,
+            // Texto del botón «No aplica» (vacío = «No aplica»).
+            'na_label' => '',
         ];
+    }
+
+    /**
+     * ¿El tipo admite escala con textos?
+     */
+    public static function isScale(string $type): bool
+    {
+        return isset(self::SCALE_VALUES[$type]);
+    }
+
+    /**
+     * Valores de una escala con textos de $count opciones (de la mejor a la peor).
+     *
+     * @return list<int>
+     */
+    public static function scaleValues(string $type, int $count): array
+    {
+        return self::SCALE_VALUES[$type][$count] ?? [];
+    }
+
+    /**
+     * Opciones de la escala con textos de una pregunta, con su valor. Vacío
+     * si la pregunta usa la escala normal (caritas o 0 a 10).
+     *
+     * @param  array<string, mixed>  $question
+     * @return list<array{value: int, label: string}>
+     */
+    public static function scale(array $question): array
+    {
+        $type = (string) ($question['type'] ?? '');
+        $labels = self::isScale($type) && is_array($question['options'] ?? null)
+            ? array_values($question['options'])
+            : [];
+        $values = self::scaleValues($type, count($labels));
+
+        if ($values === []) {
+            return [];
+        }
+
+        return array_map(fn (int $value, mixed $label) => ['value' => $value, 'label' => (string) $label], $values, $labels);
+    }
+
+    /**
+     * Texto de la respuesta «No aplica» de una pregunta (panel, en español).
+     *
+     * @param  array<string, mixed>  $question
+     */
+    public static function naLabel(array $question): string
+    {
+        $label = trim((string) ($question['na_label'] ?? ''));
+
+        return $label !== '' ? $label : 'No aplica';
+    }
+
+    /**
+     * Opciones guardadas de una pregunta: la lista de las de opción única, o
+     * los textos de la escala (solo si son de 2 a 5; si no, escala normal).
+     *
+     * @return list<string>
+     */
+    protected static function cleanOptions(string $type, mixed $options): array
+    {
+        if ($type === self::CHOICE) {
+            return Catalogs::cleanList($options);
+        }
+
+        if (! self::isScale($type)) {
+            return [];
+        }
+
+        $labels = array_map(
+            fn (string $label) => mb_substr($label, 0, 100),
+            Catalogs::cleanList($options),
+        );
+
+        return count($labels) >= self::MIN_SCALE && count($labels) <= self::MAX_SCALE ? $labels : [];
     }
 
     /**
@@ -129,6 +247,7 @@ class SurveyDefaults
                 'builtin' => false,
                 'options' => [],
                 'allow_na' => false,
+                'na_label' => '',
             ];
 
             $question = [
@@ -137,8 +256,10 @@ class SurveyDefaults
                 'help' => trim((string) ($q['help'] ?? '')),
                 'required' => (bool) ($q['required'] ?? $base['required']),
                 'enabled' => (bool) ($q['enabled'] ?? true),
-                'allow_na' => (bool) ($q['allow_na'] ?? $base['allow_na']),
-                'options' => $base['type'] === self::CHOICE ? Catalogs::cleanList($q['options'] ?? []) : [],
+                // «No aplica» solo en las escalas y la recomendación.
+                'allow_na' => self::isScale($base['type']) && (bool) ($q['allow_na'] ?? $base['allow_na']),
+                'options' => self::cleanOptions($base['type'], $q['options'] ?? []),
+                'na_label' => mb_substr(trim((string) ($q['na_label'] ?? '')), 0, self::MAX_NA_LABEL),
             ];
 
             // Las propias necesitan texto (y opciones, si son de lista).
@@ -181,7 +302,11 @@ class SurveyDefaults
             'questions' => array_map(fn (array $q) => [
                 ...$q,
                 'label' => $q['label'] !== '' ? $q['label'] : ($q['builtin'] ? $text("questions.{$q['key']}.label") : ''),
-                'help' => $q['help'] !== '' ? $q['help'] : ($q['builtin'] ? $text("questions.{$q['key']}.help") : ''),
+                // La ayuda por defecto de la recomendación habla del 0 al 10:
+                // con escala con textos no aplica.
+                'help' => $q['help'] !== '' ? $q['help'] : ($q['builtin'] && ! ($q['type'] === self::NPS && self::scale($q) !== [])
+                    ? $text("questions.{$q['key']}.help")
+                    : ''),
             ], $survey['questions']),
         ];
     }

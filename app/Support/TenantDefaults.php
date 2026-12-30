@@ -37,6 +37,42 @@ class TenantDefaults
     public const FIELD_TYPES = ['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'radio', 'checkbox'];
 
     /**
+     * Colores con los que nace una empresa según su plan. El Empresarial trae
+     * la paleta del manual de marca de Momentum Salud: naranja #F57D00,
+     * naranja oscuro #CF3400 y blanco. Se pueden cambiar en «Diseño».
+     */
+    public const PLAN_THEMES = [
+        'empresarial' => [
+            'primary_color' => '#cf3400',
+            'accent_color' => '#f57d00',
+            'panel_color' => '#cf3400',
+            'panel_accent' => '#cf3400',
+            'panel_highlight' => '#f57d00',
+        ],
+    ];
+
+    /**
+     * Pone los colores del plan, salvo que la empresa ya tenga colores
+     * propios (distintos a los de fábrica).
+     *
+     * @param  array<string, mixed>|null  $theme
+     * @return array<string, mixed>|null
+     */
+    public static function withPlanColors(?array $theme, string $plan): ?array
+    {
+        $colors = self::PLAN_THEMES[$plan] ?? null;
+
+        if ($colors === null) {
+            return $theme;
+        }
+
+        $factory = array_intersect_key(self::theme(), $colors);
+        $current = array_intersect_key(array_merge($factory, $theme ?? []), $colors);
+
+        return $current == $factory ? array_merge($theme ?? [], $colors) : $theme;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public static function theme(string $companyName = '', string $locale = Locales::DEFAULT): array
@@ -50,6 +86,8 @@ class TenantDefaults
             // Panel administrativo de la empresa: menú lateral y botones.
             'panel_color' => '#5b1a24',
             'panel_accent' => '#c62833',
+            // Íconos, gráficas y adornos del panel. Vacío = el color de los botones.
+            'panel_highlight' => '',
             'font' => 'circe-rounded',
             'logo_path' => null,
             // Ícono de la pestaña del navegador (favicon). Si no hay, se usa el logo.
@@ -79,15 +117,18 @@ class TenantDefaults
     public static function formSchema(string $locale = Locales::DEFAULT): array
     {
         return [
+            // Solo los tipos vigentes: los retirados (Denuncia) desaparecen
+            // también de las empresas que ya los tenían guardados (ver
+            // mergeFormSchema, que parte de esta lista).
             'types' => array_map(fn (PqrsType $type) => [
                 'key' => $type->value,
                 'label' => __("portal.types.{$type->value}.label", [], $locale),
                 'description' => __("portal.types.{$type->value}.description", [], $locale),
                 'enabled' => $type->enabledByDefault(),
                 // Plazo: cantidad (sla_days) y unidad (ver App\Support\Sla).
-                'sla_days' => $type->defaultSlaDays(),
-                'sla_unit' => Sla::BUSINESS_DAYS,
-            ], PqrsType::cases()),
+                'sla_days' => $type->defaultSla()['value'],
+                'sla_unit' => $type->defaultSla()['unit'],
+            ], PqrsType::active()),
             'fields' => [],
             'require_document' => true,
             'require_phone' => false,
@@ -95,11 +136,15 @@ class TenantDefaults
             'max_attachments' => 3,
             // Reclamos en salud: el ciudadano elige el nivel de riesgo (Supersalud).
             'risk_levels' => false,
-            // Plazo de cada nivel de riesgo (vital 24 h, priorizado 48 h, simple 72 h).
+            // Plazo de cada nivel de riesgo (vital de un menor 8 h, vital 24 h,
+            // priorizado 48 h, simple 72 h).
             'risk_sla' => Sla::defaultRiskSla(),
             // Número de radicado: «company» = PREFIJO-AÑO-00001;
             // «sede» = PREFIJO-CÓDIGO_SEDE-AÑO-0001 (si la sede tiene código).
             'radicado_format' => 'company',
+            // Cargo con el que se muestra el responsable de cada PQRSF
+            // («Dirección · Sede Bello»). Vacío = el nombre del usuario.
+            'assignee_label' => '',
             // Listas para la gestión (áreas, motivos, atributos de calidad, EPS).
             'catalogs' => Catalogs::empty(),
             // Empresas de salud: paciente afectado, EPS, régimen, fecha de
@@ -147,6 +192,8 @@ class TenantDefaults
         $schema['radicado_format'] = in_array($schema['radicado_format'] ?? null, self::RADICADO_FORMATS, true)
             ? $schema['radicado_format']
             : 'company';
+
+        $schema['assignee_label'] = trim((string) ($schema['assignee_label'] ?? ''));
 
         $schema['catalogs'] = Catalogs::normalize(is_array($schema['catalogs'] ?? null) ? $schema['catalogs'] : null);
 
@@ -204,4 +251,3 @@ class TenantDefaults
         return [$theme, $schema];
     }
 }
-

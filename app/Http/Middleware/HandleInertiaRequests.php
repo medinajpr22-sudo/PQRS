@@ -4,6 +4,8 @@ namespace App\Http\Middleware;
 
 use App\Models\Pqrs;
 use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -51,6 +53,10 @@ class HandleInertiaRequests extends Middleware
             ] : null,
             'auth' => [
                 'user' => $request->user(),
+                // Panel de una empresa: puede registrar PQRSF que llegan por
+                // buzón, correo o escrito (administrador, o profesional/agente
+                // con al menos una sede activa). Muestra «Registrar PQRSF» en el menú.
+                'can_register_pqrs' => $this->canRegisterPqrs($request),
             ],
             // Dónde se está: panel central o una empresa. (Ojo: algunas páginas
             // centrales reciben su propio prop «tenant» con la empresa editada.)
@@ -84,12 +90,23 @@ class HandleInertiaRequests extends Middleware
         ];
     }
 
+    private function canRegisterPqrs(Request $request): bool
+    {
+        $user = $request->user();
+
+        if (! tenant() instanceof Tenant || ! $user instanceof User || ! $request->is('admin', 'admin/*')) {
+            return false;
+        }
+
+        return $user->isAdmin() || $user->sedes()->where('is_active', true)->exists();
+    }
+
     /**
      * PQRSF abiertas asignadas al usuario actual, dentro de una empresa.
      *
-     * @return \Illuminate\Database\Eloquent\Builder<Pqrs>|null
+     * @return Builder<Pqrs>|null
      */
-    private function myOpenPqrsQuery(Request $request): ?\Illuminate\Database\Eloquent\Builder
+    private function myOpenPqrsQuery(Request $request): ?Builder
     {
         $user = $request->user();
 

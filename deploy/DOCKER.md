@@ -34,6 +34,9 @@ Comandos útiles:
 docker compose exec web php artisan about
 docker compose exec web php artisan pqrs:probar-correo tu@correo.com
 docker compose exec web php artisan tenants:list
+docker compose exec -u www-data web php artisan pqrs:configurar-salud <id-empresa>               # matriz PQRS-F: sedes, EPS, plazos, catálogos y encuesta
+docker compose exec -u www-data web php artisan pqrs:configurar-salud <id-empresa> --recalcular  # además recalcula el vencimiento de las abiertas
+docker compose exec -u www-data web php artisan pqrs:configurar-salud <id-empresa> --solo-sedes --quitar-otras  # solo las sedes: las crea o renombra y quita las que no están en la lista
 docker compose down            # detiene (los datos quedan en los volúmenes)
 ```
 

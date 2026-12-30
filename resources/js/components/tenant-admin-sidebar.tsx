@@ -1,12 +1,11 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     ExternalLink,
+    FilePlus2,
     FileSpreadsheet,
     Inbox,
     LayoutGrid,
     LifeBuoy,
-    ListChecks,
-    Palette,
     Smile,
     UserCheck,
 } from 'lucide-react';
@@ -30,8 +29,9 @@ import admin from '@/routes/tenant/admin';
 import type { NavItem } from '@/types';
 
 /**
- * Menú del panel de una empresa. Los agentes ven la gestión de sus PQRSF;
- * el administrador de empresa además gestiona usuarios y sedes.
+ * Menú del panel de una empresa. Los agentes ven la gestión de sus PQRSF
+ * y las encuestas de sus sedes; el administrador de empresa además ve el
+ * informe mensual.
  */
 export function TenantAdminSidebar() {
     const page = usePage();
@@ -56,11 +56,27 @@ export function TenantAdminSidebar() {
             title: 'Solicitudes PQRSF',
             href: admin.pqrs.index(),
             icon: Inbox,
-            isActive: currentUrl.startsWith('/admin/pqrs') && !isMine,
+            isActive:
+                currentUrl.startsWith('/admin/pqrs') &&
+                currentUrl !== '/admin/pqrs/registrar' &&
+                !isMine,
         },
+        // Los profesionales de cada sede registran las que llegan por buzón,
+        // correo o escrito, y las dejan abiertas para gestionarlas después.
+        ...(auth.can_register_pqrs
+            ? [
+                  {
+                      title: 'Registrar PQRSF',
+                      href: admin.pqrs.create(),
+                      icon: FilePlus2,
+                      isActive: currentUrl === '/admin/pqrs/registrar',
+                  },
+              ]
+            : []),
     ];
 
-    // Solo el administrador de empresa gestiona usuarios, sedes, catálogos y colores.
+    // Solo el administrador de empresa. Los usuarios, sedes, catálogos, plazos y
+    // colores los gestiona el super administrador desde el panel central.
     const administration: NavItem[] =
         auth.user?.role === 'admin'
             ? [
@@ -70,26 +86,16 @@ export function TenantAdminSidebar() {
                       icon: FileSpreadsheet,
                       isActive: currentUrl.startsWith('/admin/informes'),
                   },
-                  {
-                      title: 'Encuestas',
-                      href: admin.surveys.index(),
-                      icon: Smile,
-                      isActive: currentUrl.startsWith('/admin/encuestas'),
-                  },
-                  {
-                      title: 'Catálogos y plazos',
-                      href: admin.catalogs.edit(),
-                      icon: ListChecks,
-                      isActive: currentUrl.startsWith('/admin/catalogos'),
-                  },
-                  {
-                      title: 'Colores',
-                      href: admin.branding.edit(),
-                      icon: Palette,
-                      isActive: currentUrl.startsWith('/admin/colores'),
-                  },
               ]
             : [];
+
+    // El agente solo ve los resultados y el QR de sus sedes.
+    const surveys: NavItem = {
+        title: 'Encuestas',
+        href: admin.surveys.index(),
+        icon: Smile,
+        isActive: currentUrl.startsWith('/admin/encuestas'),
+    };
 
     // Mesa de ayuda de TIC: para todos (administrador y agentes).
     const support: NavItem[] = [
@@ -119,8 +125,10 @@ export function TenantAdminSidebar() {
 
             <SidebarContent className="gap-2 pt-2">
                 <NavMain items={management} label="Gestión" />
-                {administration.length > 0 && (
-                    <NavMain items={administration} label="Administración" />
+                {administration.length > 0 ? (
+                    <NavMain items={[...administration, surveys]} label="Administración" />
+                ) : (
+                    <NavMain items={[surveys]} label="Satisfacción" />
                 )}
                 <NavMain items={support} label="Soporte" />
                 <SidebarGroup className="px-2 py-1">

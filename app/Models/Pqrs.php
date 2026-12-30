@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
 use App\Enums\RiskLevel;
 use Illuminate\Database\Eloquent\Builder;
@@ -154,13 +155,14 @@ class Pqrs extends Model
     }
 
     /**
-     * Primero los reclamos de riesgo vital, luego los priorizados y después el resto.
+     * Primero los reclamos de riesgo vital (los de un menor de edad antes),
+     * luego los priorizados y después el resto.
      *
      * @param  Builder<self>  $query
      */
     public function scopeOrderByRisk(Builder $query): void
     {
-        $query->orderByRaw("case risk_level when 'vital' then 0 when 'priorizado' then 1 else 2 end");
+        $query->orderByRaw("case risk_level when 'vital_menor' then 0 when 'vital' then 1 when 'priorizado' then 2 else 3 end");
     }
 
     /**
@@ -247,6 +249,20 @@ class Pqrs extends Model
     }
 
     /**
+     * Responsable como se muestra. Si la empresa definió un cargo
+     * (form_schema «assignee_label»), el agente de la sede sale como
+     * «Dirección · Sede Bello»; un administrador sale con su nombre.
+     */
+    public function assigneeName(?string $label = null): ?string
+    {
+        $assignee = $this->assignee;
+
+        return filled($label) && $assignee?->isAgent() && $this->sede !== null
+            ? "{$label} · {$this->sede->displayName()}"
+            : $assignee?->name;
+    }
+
+    /**
      * ¿Tiene un responsable que todavía puede atenderla? No cuenta uno
      * desactivado o que ya no tiene acceso a su sede.
      */
@@ -266,5 +282,14 @@ class Pqrs extends Model
         return $user->isAdmin()
             || $this->assigned_to === $user->id
             || ! $this->hasAvailableAssignee();
+    }
+
+    /**
+     * Llegó por otro medio (buzón, correo, escrito) o sin correo: al
+     * responderla hay que indicar la fecha real en que se le respondió.
+     */
+    public function asksResponseDate(): bool
+    {
+        return $this->channel !== PqrsChannel::Web->value || $this->requester_email === null;
     }
 }

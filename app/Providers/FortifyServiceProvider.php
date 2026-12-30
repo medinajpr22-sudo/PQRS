@@ -6,6 +6,7 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Controllers\Auth\MicrosoftLoginController;
 use App\Models\User;
+use App\Services\MicrosoftLogin;
 use App\Support\TooManyAttempts;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -75,7 +76,7 @@ class FortifyServiceProvider extends ServiceProvider
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
             // Botón «Iniciar sesión con Microsoft» (Entra ID).
-            'microsoftLogin' => app(\App\Services\MicrosoftLogin::class)->enabled(),
+            'microsoftLogin' => app(MicrosoftLogin::class)->enabled(),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [
@@ -96,7 +97,7 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [
             // Super administradores con Microsoft: pueden confirmar con su cuenta.
-            'microsoftConfirm' => app(\App\Services\MicrosoftLogin::class)->enabled()
+            'microsoftConfirm' => app(MicrosoftLogin::class)->enabled()
                 && $request->user()?->loginMethod()->allowsMicrosoft() === true,
             // Con «Solo Microsoft» no se muestra el campo de contraseña.
             'passwordAllowed' => $request->user()?->loginMethod()->allowsPassword() ?? true,

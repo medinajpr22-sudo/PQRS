@@ -2,7 +2,6 @@
 
 namespace App\Notifications;
 
-use App\Enums\RiskLevel;
 use App\Models\Pqrs;
 use App\Models\Tenant;
 use App\Models\User;
@@ -38,7 +37,7 @@ class PqrsAssignedNotification extends QueuedMailNotification
             ->greeting('Hola '.($notifiable->name ?? '').',')
             ->line("{$this->assignedBy->name} te asignó esta solicitud: ahora estás a cargo de responderla.")
             ->markdown('notifications::email', [
-                'alert' => $pqrs->risk_level === RiskLevel::Vital ? 'Reclamo de riesgo vital: atiéndelo con prioridad.' : null,
+                'alert' => ($pqrs->risk_level?->isVital() ?? false) ? 'Reclamo de riesgo vital: atiéndelo con prioridad.' : null,
                 'highlight' => ['label' => 'Solicitud asignada', 'value' => $pqrs->radicado],
                 'details' => [
                     'Tipo' => $this->tenant->pqrsTypeLabel($pqrs->type).($pqrs->risk_level ? ' · '.$pqrs->risk_level->label() : ''),

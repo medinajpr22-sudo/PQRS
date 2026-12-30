@@ -12,6 +12,7 @@ use App\Models\Sede;
 use App\Models\Tenant;
 use App\Services\CompanyUsers;
 use App\Services\MicrosoftLogin;
+use App\Services\PqrsReport;
 use App\Services\TenantProvisioner;
 use App\Support\Catalogs;
 use App\Support\Locales;
@@ -55,6 +56,7 @@ class TenantController extends Controller
     {
         return Inertia::render('tenants/create', [
             'plans' => Tenant::PLANS,
+            'planColors' => self::planColors(),
             'locales' => Locales::options(),
             'baseDomain' => config('tenancy.central_domains')[0],
         ]);
@@ -91,6 +93,7 @@ class TenantController extends Controller
                 'admins' => rescue(fn () => $tenant->companyAdmins(), []),
             ],
             'plans' => Tenant::PLANS,
+            'planColors' => self::planColors(),
             'locales' => Locales::options(),
             'layouts' => TenantDefaults::LAYOUTS,
             'fonts' => collect(TenantDefaults::FONTS)->map(fn ($f, $key) => ['value' => $key, 'label' => $f['label'], 'family' => $f['family'], 'bunny' => $f['bunny']])->values(),
@@ -104,6 +107,8 @@ class TenantController extends Controller
                 'users' => $companyUsers->list(),
                 'sedes' => $companyUsers->sedes(),
                 'sedeOptions' => Sede::options(),
+                // País de cada sede (festivos para contar los días hábiles).
+                'countries' => Sede::countryOptions(),
             ]), null),
             'roles' => UserRole::options(),
             'loginMethods' => LoginMethod::options(),
@@ -113,7 +118,7 @@ class TenantController extends Controller
             // Pestaña «Correos y plantillas».
             'messages' => TenantMessageController::editorProps($tenant),
             // Pestaña «Informes»: filtros del informe mensual.
-            'reportFilters' => \App\Services\PqrsReport::filterOptions($tenant->resolvedFormSchema()['types'] ?? []),
+            'reportFilters' => PqrsReport::filterOptions($tenant->resolvedFormSchema()['types'] ?? []),
         ]);
     }
 
@@ -132,6 +137,11 @@ class TenantController extends Controller
             $data['locale'],
         );
 
+        // Al pasar a un plan con colores propios (Empresarial), los toma.
+        if ($data['plan'] !== $tenant->plan) {
+            $theme = TenantDefaults::withPlanColors($theme, $data['plan']);
+        }
+
         $tenant->update([
             ...collect($data)->except('domains')->all(),
             'theme' => $theme,
@@ -147,6 +157,19 @@ class TenantController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Datos de la empresa actualizados.']);
 
         return back();
+    }
+
+    /**
+     * Colores que trae cada plan, para mostrarlos al elegirlo.
+     *
+     * @return array<string, list<string>>
+     */
+    private static function planColors(): array
+    {
+        return array_map(
+            fn (array $theme) => array_values(array_unique([$theme['panel_highlight'], $theme['panel_accent'], '#ffffff'])),
+            TenantDefaults::PLAN_THEMES,
+        );
     }
 
     /**

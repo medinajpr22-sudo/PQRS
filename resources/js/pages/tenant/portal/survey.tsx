@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import SurveyController from '@/actions/App/Http/Controllers/Tenant/SurveyController';
 import InputError from '@/components/input-error';
 import { PortalCard } from '@/components/portal/portal-card';
+import { SedePicker } from '@/components/portal/sede-picker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -129,25 +130,16 @@ export default function Survey({ survey, initialSede, sedeParam }: Props) {
                 >
                     <div className="grid gap-4 sm:grid-cols-2">
                         {survey.sedes.length > 0 && (
-                            <div className="grid gap-2 sm:col-span-2">
-                                <Label htmlFor="sede_id">
-                                    {t('survey.sede')} <Req />
-                                </Label>
-                                <NativeSelect
-                                    id="sede_id"
-                                    value={data.sede_id}
-                                    onChange={(e) => form.setData('sede_id', e.target.value)}
-                                    aria-invalid={!!errors.sede_id}
-                                    data-invalid={!!errors.sede_id}
-                                >
-                                    <option value="">{t('survey.sede_placeholder')}</option>
-                                    {survey.sedes.map((s) => (
-                                        <option key={s.value} value={String(s.value)}>
-                                            {s.label}
-                                        </option>
-                                    ))}
-                                </NativeSelect>
-                                <InputError message={errors.sede_id} />
+                            <div className="sm:col-span-2">
+                                <SedePicker
+                                    sedes={survey.sedes}
+                                    label={t('survey.sede')}
+                                    placeholder={t('survey.sede_placeholder')}
+                                    initial={data.sede_id}
+                                    onChange={(value) => form.setData('sede_id', value)}
+                                    error={errors.sede_id}
+                                    required
+                                />
                             </div>
                         )}
 
@@ -290,6 +282,27 @@ function QuestionInput({
     invalid: boolean;
 }) {
     const t = useT();
+    const naLabel = question.na_label || t('survey.not_applicable');
+
+    // Escala con textos (formato institucional): una opción por renglón.
+    if (
+        (question.type === 'rating' || question.type === 'nps') &&
+        question.scale &&
+        question.scale.length > 0
+    ) {
+        return (
+            <LabeledScale
+                question={question}
+                levels={[
+                    ...question.scale,
+                    ...(question.allow_na ? [{ value: 'na' as const, label: naLabel }] : []),
+                ]}
+                value={value}
+                onChange={onChange}
+                invalid={invalid}
+            />
+        );
+    }
 
     switch (question.type) {
         case 'rating':
@@ -335,7 +348,7 @@ function QuestionInput({
                                     : 'border-dashed border-zinc-200 text-zinc-500 hover:bg-zinc-50',
                             )}
                         >
-                            {t('survey.not_applicable')}
+                            {naLabel}
                         </button>
                     )}
                 </div>
@@ -382,6 +395,22 @@ function QuestionInput({
                         <span>{t('survey.nps.low')}</span>
                         <span>{t('survey.nps.high')}</span>
                     </div>
+                    {question.allow_na && (
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked={value === 'na'}
+                            onClick={() => onChange('na')}
+                            className={cn(
+                                'rounded-lg border-2 px-3 py-2 text-xs font-medium transition-colors',
+                                value === 'na'
+                                    ? 'border-zinc-500 bg-zinc-100 text-zinc-800'
+                                    : 'border-dashed border-zinc-200 text-zinc-500 hover:bg-zinc-50',
+                            )}
+                        >
+                            {naLabel}
+                        </button>
+                    )}
                 </div>
             );
 
@@ -447,6 +476,69 @@ function QuestionInput({
                 />
             );
     }
+}
+
+/**
+ * Escala con textos («Siempre», «Casi siempre»…): botones grandes, uno por
+ * renglón, de la mejor a la peor opción; «No aplica» va al final.
+ */
+function LabeledScale({
+    question,
+    levels,
+    value,
+    onChange,
+    invalid,
+}: {
+    question: SurveyQuestion;
+    levels: { value: number | 'na'; label: string }[];
+    value: Answer;
+    onChange: (value: Answer) => void;
+    invalid: boolean;
+}) {
+    return (
+        <div
+            role="radiogroup"
+            aria-label={question.label}
+            aria-invalid={invalid}
+            className="grid gap-2 sm:max-w-md"
+        >
+            {levels.map((level) => {
+                const selected = value === level.value;
+                const na = level.value === 'na';
+
+                return (
+                    <button
+                        key={String(level.value)}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => onChange(level.value)}
+                        className={cn(
+                            'flex min-h-12 items-center gap-3 rounded-xl border-2 px-4 py-2.5 text-left text-sm font-medium transition-colors',
+                            selected
+                                ? 'border-(--brand) bg-(--brand)/10 text-zinc-900'
+                                : na
+                                  ? 'border-dashed border-zinc-200 text-zinc-500 hover:bg-zinc-50'
+                                  : 'border-zinc-200 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50',
+                        )}
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={cn(
+                                'flex size-5 shrink-0 items-center justify-center rounded-full border-2',
+                                selected ? 'border-(--brand)' : 'border-zinc-300',
+                            )}
+                        >
+                            {selected && (
+                                <span className="size-2.5 rounded-full bg-(--brand)" />
+                            )}
+                        </span>
+                        {level.label}
+                    </button>
+                );
+            })}
+        </div>
+    );
 }
 
 Survey.layout = {

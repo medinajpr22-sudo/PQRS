@@ -77,6 +77,11 @@ return [
             'title' => 'Riesgo inminente',
             'description' => 'Involucra un riesgo inminente para la vida o la integridad de la persona: una condición clínica de riesgo vital, o una condición que, sin el servicio requerido en el corto plazo, podría deteriorarse rápidamente.',
         ],
+        'vital_menor' => [
+            'label' => 'Riesgo vital (menor de edad)',
+            'title' => 'Riesgo inminente para un menor',
+            'description' => 'Riesgo inminente para la vida o la integridad de un niño, niña o adolescente (menor de 18 años). Se atiende antes que todos los demás.',
+        ],
     ],
 
     // Documentos de identidad del país. Los que llevan letras se

@@ -55,6 +55,7 @@ class SurveySettings
                 'required' => (bool) ($q['required'] ?? false),
                 'enabled' => (bool) ($q['enabled'] ?? true),
                 'allow_na' => (bool) ($q['allow_na'] ?? false),
+                'na_label' => (string) ($q['na_label'] ?? ''),
                 'options' => $q['options'] ?? [],
                 'builtin' => isset(SurveyDefaults::BUILTIN[$q['key']]),
             ], $data['questions']),
@@ -80,10 +81,11 @@ class SurveySettings
             'questions.*.key' => ['required', 'string', 'distinct', 'regex:'.$keyPattern],
             'questions.*.type' => ['required', Rule::in(SurveyDefaults::TYPES)],
             'questions.*.label' => ['nullable', 'string', 'max:400'],
-            'questions.*.help' => ['nullable', 'string', 'max:300'],
+            'questions.*.help' => ['nullable', 'string', 'max:600'],
             'questions.*.required' => ['boolean'],
             'questions.*.enabled' => ['boolean'],
             'questions.*.allow_na' => ['boolean'],
+            'questions.*.na_label' => ['nullable', 'string', 'max:'.SurveyDefaults::MAX_NA_LABEL],
             'questions.*.options' => ['nullable', 'array', 'max:15'],
             'questions.*.options.*' => ['nullable', 'string', 'max:100'],
         ], [
@@ -95,15 +97,40 @@ class SurveySettings
             'thanks' => 'mensaje de agradecimiento',
             'questions.*.label' => 'pregunta',
             'questions.*.help' => 'ayuda',
+            'questions.*.na_label' => 'texto de «No aplica»',
             'questions.*.options.*' => 'opción',
         ]);
 
         $validator->after(function (Validator $validator) use ($input) {
             $questions = is_array($input['questions'] ?? null) ? $input['questions'] : [];
             $custom = 0;
+            $filled = fn (mixed $options) => count(array_filter(
+                is_array($options) ? $options : [],
+                fn ($o) => is_string($o) && trim($o) !== '',
+            ));
 
             foreach ($questions as $i => $q) {
-                if (! is_array($q) || isset(SurveyDefaults::BUILTIN[$q['key'] ?? ''])) {
+                if (! is_array($q)) {
+                    continue;
+                }
+
+                $builtin = SurveyDefaults::BUILTIN[is_string($q['key'] ?? null) ? $q['key'] : ''] ?? null;
+                // Las base no cambian de tipo: cuenta el suyo, no el que llegue.
+                $type = $builtin !== null ? $builtin[0] : ($q['type'] ?? null);
+
+                // Escala con textos: de 2 a 5 opciones, o ninguna (escala normal).
+                if (is_string($type) && SurveyDefaults::isScale($type)) {
+                    $count = $filled($q['options'] ?? []);
+
+                    if ($count === 1 || $count > SurveyDefaults::MAX_SCALE) {
+                        $validator->errors()->add(
+                            "questions.{$i}.options",
+                            'La escala con textos lleva de '.SurveyDefaults::MIN_SCALE.' a '.SurveyDefaults::MAX_SCALE.' opciones (o ninguna, para la escala normal).',
+                        );
+                    }
+                }
+
+                if ($builtin !== null) {
                     continue;
                 }
 
@@ -113,10 +140,7 @@ class SurveySettings
                     $validator->errors()->add("questions.{$i}.label", 'Escribe la pregunta.');
                 }
 
-                if (($q['type'] ?? null) === SurveyDefaults::CHOICE && count(array_filter(
-                    is_array($q['options'] ?? null) ? $q['options'] : [],
-                    fn ($o) => is_string($o) && trim($o) !== '',
-                )) < 2) {
+                if ($type === SurveyDefaults::CHOICE && $filled($q['options'] ?? []) < 2) {
                     $validator->errors()->add("questions.{$i}.options", 'Una pregunta de lista necesita al menos dos opciones.');
                 }
             }
@@ -133,15 +157,18 @@ class SurveySettings
      * Enlace general y uno por sede activa (para imprimir los QR).
      * Debe llamarse con la base de la empresa activa.
      *
+     * @param  list<int>|null  $sedeIds  Solo estas sedes, sin el enlace general (null = todas)
      * @return list<array{label: string, url: string}>
      */
-    public static function links(string $baseUrl): array
+    public static function links(string $baseUrl, ?array $sedeIds = null): array
     {
         $base = rtrim($baseUrl, '/').'/encuesta';
 
         return [
-            ['label' => 'Enlace general (eligen la sede)', 'url' => $base],
+            ...($sedeIds === null ? [['label' => 'Enlace general (eligen la sede)', 'url' => $base]] : []),
             ...SurveyForm::sedeOptions()
+                ->filter(fn (array $s) => $sedeIds === null || in_array($s['value'], $sedeIds, true))
+                ->values()
                 ->map(fn (array $s) => ['label' => $s['label'], 'url' => $base.'?sede='.rawurlencode($s['slug'])])
                 ->all(),
         ];

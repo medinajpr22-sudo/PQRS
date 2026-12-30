@@ -49,7 +49,10 @@ class TenantProvisioner
             'status' => Tenant::STATUS_ACTIVE,
             'plan' => $data['plan'] ?? 'basico',
             'radicado_prefix' => Str::upper($data['radicado_prefix'] ?? '') ?: self::defaultPrefix($data['name']),
-            'theme' => array_merge(TenantDefaults::theme($data['name'], $locale), $data['theme'] ?? []),
+            'theme' => TenantDefaults::withPlanColors(
+                array_merge(TenantDefaults::theme($data['name'], $locale), $data['theme'] ?? []),
+                $data['plan'] ?? 'basico',
+            ),
             'form_schema' => TenantDefaults::mergeFormSchema($data['form_schema'] ?? null, $locale),
             // Idioma del portal y de los correos al ciudadano.
             'locale' => $locale,

@@ -186,8 +186,9 @@ export function CatalogsEditor({
                             Motivos de reclamo (por grupo)
                         </p>
                         <p className="text-xs text-muted-foreground">
-                            Aplican a reclamos simples, priorizados y de
-                            riesgo vital.
+                            Aplican a todos los reclamos. El nombre del
+                            grupo es su atributo de calidad: al elegir el
+                            motivo, el atributo se llena solo.
                         </p>
                     </div>
                     <Button

@@ -75,29 +75,34 @@
     --panel-fg: #ffffff;
     --panel-accent: #c62833;
     --panel-accent-fg: #ffffff;
+    /* Íconos, gráficas y adornos. Cada empresa puede tener el suyo. */
+    --panel-highlight: var(--panel-accent);
+    /* Fondo suave de los íconos y su trazo (el de los botones, para que se lea). */
+    --panel-tint: color-mix(in oklab, var(--panel-highlight) 14%, white);
+    --panel-ink: color-mix(in oklab, var(--panel-accent) 92%, black);
 
-    --background: oklch(0.985 0.005 15);
-    --foreground: oklch(0.21 0.02 15);
-    --card: oklch(1 0 0 / 0.82);
-    --card-foreground: oklch(0.21 0.02 15);
+    --background: oklch(0.985 0.0017 60);
+    --foreground: oklch(0.21 0.007 60);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.21 0.007 60);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.21 0.02 15);
+    --popover-foreground: oklch(0.21 0.007 60);
     --primary: var(--panel-accent);
     --primary-foreground: var(--panel-accent-fg);
-    --secondary: oklch(0.96 0.01 15);
-    --secondary-foreground: oklch(0.28 0.04 15);
-    --muted: oklch(0.965 0.008 15);
-    --muted-foreground: oklch(0.5 0.022 15);
-    --accent: oklch(0.955 0.012 15);
-    --accent-foreground: oklch(0.28 0.04 15);
+    --secondary: oklch(0.96 0.0035 60);
+    --secondary-foreground: oklch(0.28 0.014 60);
+    --muted: oklch(0.965 0.0028 60);
+    --muted-foreground: oklch(0.5 0.0077 60);
+    --accent: oklch(0.955 0.0042 60);
+    --accent-foreground: oklch(0.28 0.014 60);
     --destructive: oklch(0.577 0.245 27.325);
     --destructive-foreground: oklch(0.577 0.245 27.325);
-    --border: oklch(0.905 0.014 15);
-    --input: oklch(0.86 0.018 15);
+    --border: oklch(0.905 0.0049 60);
+    --input: oklch(0.86 0.0063 60);
     --ring: var(--panel-accent);
-    --chart-1: oklch(0.646 0.222 41.116);
+    --chart-1: var(--panel-highlight);
     --chart-2: oklch(0.6 0.118 184.704);
-    --chart-3: oklch(0.398 0.07 227.392);
+    --chart-3: oklch(0.42 0.24 285);
     --chart-4: oklch(0.828 0.189 84.429);
     --chart-5: oklch(0.769 0.188 70.08);
     --radius: 0.75rem;
@@ -115,25 +120,27 @@
 }
 
 .dark {
-    --background: oklch(0.17 0.012 15);
-    --foreground: oklch(0.965 0.005 15);
-    --card: oklch(0.215 0.016 15 / 0.85);
-    --card-foreground: oklch(0.965 0.005 15);
-    --popover: oklch(0.215 0.016 15);
-    --popover-foreground: oklch(0.965 0.005 15);
-    --secondary: oklch(0.27 0.02 15);
-    --secondary-foreground: oklch(0.965 0.005 15);
-    --muted: oklch(0.26 0.018 15);
-    --muted-foreground: oklch(0.72 0.018 15);
-    --accent: oklch(0.28 0.022 15);
-    --accent-foreground: oklch(0.965 0.005 15);
+    --panel-tint: color-mix(in oklab, var(--panel-highlight) 24%, black);
+    --panel-ink: color-mix(in oklab, var(--panel-highlight) 72%, white);
+    --background: oklch(0.17 0.0042 60);
+    --foreground: oklch(0.965 0.0017 60);
+    --card: oklch(0.215 0.0056 60);
+    --card-foreground: oklch(0.965 0.0017 60);
+    --popover: oklch(0.215 0.0056 60);
+    --popover-foreground: oklch(0.965 0.0017 60);
+    --secondary: oklch(0.27 0.007 60);
+    --secondary-foreground: oklch(0.965 0.0017 60);
+    --muted: oklch(0.26 0.0063 60);
+    --muted-foreground: oklch(0.72 0.0063 60);
+    --accent: oklch(0.28 0.0077 60);
+    --accent-foreground: oklch(0.965 0.0017 60);
     --destructive: oklch(0.396 0.141 25.723);
     --destructive-foreground: oklch(0.637 0.237 25.331);
-    --border: oklch(0.3 0.02 15);
-    --input: oklch(0.34 0.022 15);
-    --chart-1: oklch(0.488 0.243 264.376);
+    --border: oklch(0.3 0.007 60);
+    --input: oklch(0.34 0.0077 60);
+    --chart-1: var(--panel-highlight);
     --chart-2: oklch(0.696 0.17 162.48);
-    --chart-3: oklch(0.769 0.188 70.08);
+    --chart-3: oklch(0.66 0.19 295);
     --chart-4: oklch(0.627 0.265 303.9);
     --chart-5: oklch(0.645 0.246 16.439);
 }
@@ -160,10 +167,10 @@
 
 /* Color de las barras de los gráficos (una sola serie): el del panel. */
 :root {
-    --chart-bar: var(--panel-accent);
+    --chart-bar: var(--panel-highlight);
     --chart-bar-muted: color-mix(
         in oklab,
-        var(--panel-accent) 35%,
+        var(--panel-highlight) 35%,
         transparent
     );
 }
@@ -173,82 +180,35 @@
  * sobre las utilidades de los componentes de shadcn).
  */
 
-/*
- * Fondo con los dos colores que cada empresa elige para su panel: un halo
- * del color del panel arriba, detrás del título, y uno del color de acento
- * a la derecha. Se usan versiones claras de esos colores (mismo tono, más
- * luz), así un verde oscuro se ve como un verde menta y no como gris sucio.
- */
+/* Fondo liso y claro: el color lo ponen el menú, los íconos y los botones. */
 .panel-bg {
     background-color: var(--background);
-    /* Navegadores sin colores relativos: mezcla simple con transparencia. */
-    background-image:
-        radial-gradient(
-            70rem 30rem at 30% -8%,
-            color-mix(in oklab, var(--panel) 22%, transparent),
-            transparent 70%
-        ),
-        radial-gradient(
-            50rem 42rem at 104% 0%,
-            color-mix(in oklab, var(--panel-accent) 30%, transparent),
-            transparent 68%
+}
+
+/* Recuadro del ícono de cada página. */
+.panel-tile {
+    color: var(--panel-accent-fg);
+    background-color: var(--panel-accent);
+    background-image: linear-gradient(
+        135deg,
+        var(--panel-highlight),
+        var(--panel-accent) 75%
+    );
+}
+
+/* Franja de bienvenida del Resumen: el texto va sobre el color del menú. */
+.panel-hero {
+    color: var(--panel-fg);
+    background-color: var(--panel);
+}
+
+@media (min-width: 64rem) {
+    .panel-hero {
+        background-image: linear-gradient(
+            100deg,
+            var(--panel) 55%,
+            var(--panel-highlight) 100%
         );
-    background-attachment: fixed;
-}
-
-@supports (color: oklch(from red l c h)) {
-    .panel-bg {
-        background-image:
-            radial-gradient(
-                70rem 30rem at 30% -8%,
-                oklch(from var(--panel) 0.88 min(calc(c * 2), 0.16) h / 0.9),
-                transparent 70%
-            ),
-            radial-gradient(
-                50rem 42rem at 104% 0%,
-                oklch(from var(--panel-accent) 0.84 min(c, 0.14) h / 0.75),
-                transparent 68%
-            ),
-            radial-gradient(
-                42rem 36rem at 103% 104%,
-                oklch(from var(--panel-accent) 0.86 min(c, 0.12) h / 0.4),
-                transparent 70%
-            );
-    }
-}
-
-.dark .panel-bg {
-    background-image:
-        radial-gradient(
-            70rem 30rem at 30% -8%,
-            color-mix(in oklab, var(--panel) 45%, transparent),
-            transparent 70%
-        ),
-        radial-gradient(
-            50rem 42rem at 104% 0%,
-            color-mix(in oklab, var(--panel-accent) 28%, transparent),
-            transparent 68%
-        );
-}
-
-@supports (color: oklch(from red l c h)) {
-    .dark .panel-bg {
-        background-image:
-            radial-gradient(
-                70rem 30rem at 30% -8%,
-                oklch(from var(--panel) 0.42 min(calc(c * 1.6), 0.13) h / 0.6),
-                transparent 70%
-            ),
-            radial-gradient(
-                50rem 42rem at 104% 0%,
-                oklch(from var(--panel-accent) 0.42 min(c, 0.14) h / 0.5),
-                transparent 68%
-            ),
-            radial-gradient(
-                42rem 36rem at 103% 104%,
-                oklch(from var(--panel-accent) 0.38 min(c, 0.12) h / 0.3),
-                transparent 70%
-            );
     }
 }
 
@@ -260,8 +220,13 @@
 
 [data-variant='floating'] [data-sidebar='sidebar'] {
     border: 0;
-    border-radius: 1.5rem;
-    box-shadow: 0 18px 40px -20px color-mix(in oklab, var(--panel) 70%, black);
+    border-radius: 1.25rem;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+
+/* Ícono de la opción activa. */
+[data-sidebar='menu-button'][data-active='true'] > svg {
+    color: color-mix(in oklab, var(--panel-accent) 92%, black);
 }
 
 /* Al pasar el mouse: un velo suave (la opción activa es la «píldora»). */

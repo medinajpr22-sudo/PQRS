@@ -29,9 +29,10 @@ Construida con Laravel 13, Inertia + React, Tailwind y [stancl/tenancy](https://
 ### Panel de la empresa
 
 - Resumen: abiertas, por vencer, vencidas, % respondidas a tiempo y **totales por sede**.
-- Bandeja con búsqueda y filtros (sede, **Mis PQRS**, "sin responsable"…); detalle con historial, notas internas y respuestas al ciudadano (envía correo y cambia el estado a _Respondida_).
-- **Sedes** (ej. Neiva, Yopal, Bogotá): cada PQRS pertenece a una. Se desactivan en lugar de borrarse.
-- **Usuarios**: crear agentes, asignarles sedes (se pueden cambiar en cualquier momento), desactivar (cierra sus sesiones).
+- Bandeja con búsqueda y filtros (sede, **Mis PQRS**, "sin responsable"…); detalle con historial, notas internas y respuestas al ciudadano (envía correo si dejó uno y la solicitud queda _Terminada_).
+- Cada PQRSF pertenece a una **sede**. Los usuarios, las sedes, los catálogos, los plazos y los colores los administra el super administrador desde el panel central.
+- **Registrar PQRSF**: las que llegan por buzón, correo o radicado escrito. Si se escribe el correo del peticionario, recibe el radicado y la respuesta.
+- **Encuestas de satisfacción**: resultados y QR por sede.
 - **Asignación**: cada PQRS puede tener un responsable que tenga acceso a su sede; se le avisa por correo y queda en el historial interno.
 - **Traslado de sede**: si el paciente se equivocó de sede, se traslada la PQRS (queda en el historial interno).
 
@@ -40,7 +41,7 @@ Construida con Laravel 13, Inertia + React, Tailwind y [stancl/tenancy](https://
 | Rol                          | Dónde               | Qué puede hacer                                                                                                                                                                      |
 | ---------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Super administrador**      | Panel central       | Crea y gestiona las empresas, define el nombre de su base de datos y crea su administrador inicial.                                                                                  |
-| **Administrador de empresa** | Panel de la empresa | Toda la operación: sedes, usuarios, sedes de cada agente, todas las PQRS y reportes de todas las sedes.                                                                              |
+| **Administrador de empresa** | Panel de la empresa | Todas las PQRSF, informes y encuestas de todas las sedes.                                                                                                                               |
 | **Agente**                   | Panel de la empresa | Solo las PQRS de sus sedes: verlas, gestionarlas, responder, notas internas y trasladarlas a otra sede. Toma las que no tienen responsable o suelta las suyas. Las demás le dan 404. |
 
 Las PQRS sin sede (radicadas antes de crear sedes) solo las ve el administrador de empresa hasta que les asigne una. Si a un agente le quitan una sede, sus PQRS abiertas de esa sede quedan sin responsable.
@@ -75,7 +76,7 @@ php artisan serve --host=localhost --port=8000
 php artisan queue:work   # en otra terminal: envía los correos (van por cola)
 ```
 
-> Requiere **PHP 8.4** (Laravel 13 y Pest 5 lo exigen).
+> Requiere **PHP 8.4.1 o superior**; se desarrolla con PHP 8.5.
 
 > La tipografía **Circe Rounded** tiene licencia comercial y no está en el repositorio: copia `CirceRounded-Medium.otf` y `CirceRounded-Bold.otf` en `resources/fonts/` antes de compilar (ver `resources/fonts/LEEME.md`). Sin ellas el proyecto funciona con la fuente del sistema.
 
@@ -120,11 +121,6 @@ php artisan tenants:migrate      # migrar las bases de todas las empresas
 php artisan tenants:list         # listar empresas
 ```
 
-## Antes de pasar a producción
+## Publicar en un servidor
 
-1. **Dominio**: define `APP_URL` y `CENTRAL_DOMAINS` (ej. `pqrs.miempresa.com`). Las empresas usarán `<subdominio>.pqrs.miempresa.com`; configura un DNS comodín (`*.pqrs.miempresa.com`) y un certificado SSL comodín.
-2. **Base de datos**: cambia a MySQL/PostgreSQL. El usuario de la BD necesita permiso para crear bases de datos (una por empresa).
-3. **Correo**: configura SMTP (`MAIL_*`). Hoy los correos se escriben en `storage/logs/laravel.log`.
-4. **Colas**: activa `shouldBeQueued(true)` en `app/Providers/TenancyServiceProvider.php` y ejecuta un worker (`php artisan queue:work`).
-5. **Festivos**: los de Colombia ya se calculan solos; agrega en `config/pqrs.php` solo días extra (p. ej. un día cívico decretado).
-6. **Credenciales**: cambia o elimina los usuarios de ejemplo del seeder.
+Sigue [deploy/PRODUCCION.md](deploy/PRODUCCION.md) (Docker, recomendado). Tecnologías, versiones, permisos y seguridad: [docs/DOCUMENTACION-TECNICA.md](docs/DOCUMENTACION-TECNICA.md).

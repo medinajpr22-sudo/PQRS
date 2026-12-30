@@ -4,8 +4,9 @@ import {
     CircleDot,
     Clock,
 } from 'lucide-react';
+import { isVitalRisk } from '@/lib/risk';
 import { cn } from '@/lib/utils';
-import type { PqrsStatus } from '@/types';
+import type { PqrsStatus, RiskLevel } from '@/types';
 
 const styles: Record<PqrsStatus, { className: string; icon: typeof Clock }> = {
     radicada: {
@@ -78,7 +79,7 @@ export function RiskBadge({
     label,
     className,
 }: {
-    level: 'simple' | 'priorizado' | 'vital';
+    level: RiskLevel;
     label: string;
     className?: string;
 }) {
@@ -86,7 +87,7 @@ export function RiskBadge({
         <span
             className={cn(
                 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap',
-                level === 'vital' &&
+                isVitalRisk(level) &&
                     'border-red-600 bg-red-600 text-white dark:border-red-500 dark:bg-red-600',
                 level === 'priorizado' &&
                     'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-300',

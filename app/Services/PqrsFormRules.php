@@ -6,6 +6,7 @@ use App\Enums\PqrsType;
 use App\Enums\RiskLevel;
 use App\Rules\DocumentNumber;
 use App\Rules\EmailDomainReceivesMail;
+use App\Support\Locales;
 use App\Support\UploadLimits;
 use Closure;
 use Illuminate\Support\Str;
@@ -68,7 +69,7 @@ class PqrsFormRules
         }
 
         // Documentos de otros países (empresas con el portal en otro idioma).
-        foreach (\App\Support\Locales::codes() as $locale) {
+        foreach (Locales::codes() as $locale) {
             $docs = __('portal.documents', [], $locale);
 
             if (is_array($docs) && isset($docs['requester'][$type])) {

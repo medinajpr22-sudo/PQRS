@@ -131,7 +131,7 @@ final class PqrsExport
                 /** @var array<string, string> $types */
                 $types = collect(is_array($schema['types'] ?? null) ? $schema['types'] : [])->pluck('label', 'key')->all();
 
-                $query = $filters->apply(Pqrs::query()->with(['sede:id,name', 'assignee:id,name']), $viewer);
+                $query = $filters->apply(Pqrs::query()->with(['sede:id,name', 'assignee:id,name,role']), $viewer);
 
                 if ($scope !== null) {
                     $scope($query);
@@ -160,6 +160,8 @@ final class PqrsExport
     private function columns(bool $withCompany, bool $withHealth): array
     {
         $columns = [];
+        /** @var array<string, string> $labels Cargo del responsable, por empresa. */
+        $labels = [];
 
         if ($withCompany) {
             $columns[] = ['label' => 'Empresa', 'width' => 24, 'value' => fn (Pqrs $p, Tenant $t) => $t->name];
@@ -205,7 +207,11 @@ final class PqrsExport
 
         array_push($columns,
             ['label' => 'Otros datos', 'width' => 30, 'value' => fn (Pqrs $p) => self::extraFields($p)],
-            ['label' => 'Responsable', 'width' => 22, 'value' => fn (Pqrs $p) => $p->assignee?->name],
+            ['label' => 'Responsable', 'width' => 22, 'value' => function (Pqrs $p, Tenant $t) use (&$labels) {
+                $labels[$t->id] ??= $t->resolvedFormSchema()['assignee_label'];
+
+                return $p->assigneeName($labels[$t->id]);
+            }],
             ['label' => 'Vence', 'width' => 12, 'format' => 'date', 'value' => fn (Pqrs $p) => $p->due_at],
             ['label' => 'Respondida el', 'width' => 17, 'format' => 'datetime', 'value' => fn (Pqrs $p) => $p->responded_at],
             ['label' => 'Cerrada el', 'width' => 17, 'format' => 'datetime', 'value' => fn (Pqrs $p) => $p->closed_at],

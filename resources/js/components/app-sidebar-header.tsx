@@ -15,8 +15,8 @@ export function AppSidebarHeader({
     const { context } = usePage().props;
 
     return (
-        <header className="sticky top-0 z-10 px-4 pt-3 md:px-6">
-            <div className="flex h-16 items-center justify-between gap-3 rounded-2xl border bg-card/90 px-3 shadow-sm backdrop-blur md:px-4">
+        <header className="sticky top-0 z-20 bg-background px-4 pt-3 pb-1 md:px-6">
+            <div className="flex h-16 items-center justify-between gap-3 rounded-2xl border bg-card px-3 shadow-sm md:px-4">
                 <div className="flex min-w-0 items-center gap-2">
                     <SidebarTrigger className="-ml-1" />
                     <Breadcrumbs breadcrumbs={breadcrumbs} />

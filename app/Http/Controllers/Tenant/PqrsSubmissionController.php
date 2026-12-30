@@ -41,9 +41,8 @@ class PqrsSubmissionController extends Controller
             'healthRegimes' => PqrsFormRules::options(PqrsFormRules::healthRegimes()),
             'riskLevels' => ! empty($schema['risk_levels']) ? RiskLevel::options() : [],
             'initialRisk' => is_string($riesgo = $request->query('riesgo')) ? RiskLevel::tryFrom($riesgo)?->value : null,
-            // Si la empresa tiene sedes, el ciudadano elige a cuál dirige su solicitud.
-            'sedes' => Sede::active()->orderBy('name')->get(['id', 'name'])
-                ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name]),
+            // Si la empresa tiene sedes, el ciudadano elige la ciudad y a cuál dirige su solicitud.
+            'sedes' => Sede::portalOptions(),
             'captcha' => $captcha->enabled(),
         ]);
     }

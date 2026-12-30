@@ -62,6 +62,8 @@ type Props = {
         stats: PqrsStats;
     };
     plans: string[];
+    /** Colores que trae cada plan. */
+    planColors?: Record<string, string[]>;
     fonts: FontOption[];
     locales?: { value: string; label: string }[];
     directory?: CompanyDirectory | null;
@@ -113,6 +115,7 @@ function initialTab(): Tab {
 export default function EditTenant({
     tenant,
     plans,
+    planColors,
     fonts,
     locales = [],
     directory = null,
@@ -242,6 +245,7 @@ export default function EditTenant({
                         <GeneralForm
                             tenant={tenant}
                             plans={plans}
+                            planColors={planColors}
                             locales={locales}
                         />
                         <DangerZone tenant={tenant} />

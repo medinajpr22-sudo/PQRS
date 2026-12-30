@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
 use App\Enums\PqrsType;
+use App\Enums\RiskLevel;
 use App\Events\PqrsArrivedAtSede;
 use App\Models\Pqrs;
 use App\Models\PqrsActivity;
@@ -100,8 +101,9 @@ class PqrsService
                 'subject' => $data['subject'],
                 'description' => $data['description'],
                 'extra_fields' => $extra,
-                // Plazo del tipo (o del nivel de riesgo, en los reclamos de salud).
-                ...Sla::deadlines(now(), Sla::for($schema, $data['type'], $risk)),
+                // Plazo del tipo (o del nivel de riesgo, en los reclamos de salud),
+                // con los festivos del país de la sede.
+                ...Sla::deadlines(now(), Sla::for($schema, $data['type'], $risk), Sede::countryOf(isset($data['sede_id']) ? (int) $data['sede_id'] : null)),
                 'ip_address' => $ip,
             ]);
 
@@ -167,8 +169,10 @@ class PqrsService
 
         $description = $data['description'];
 
+        $response = null;
+
         /** @var Pqrs $pqrs */
-        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $by, $data, $type, $risk, $channel, $receivedAt, $anonymous, $email, $action, $respondedAt, $reason, $reasonGroup, $description, $files) {
+        $pqrs = $this->transactionWithFiles(function (array &$stored) use ($tenant, $schema, $by, $data, $type, $risk, $channel, $receivedAt, $anonymous, $email, $action, $respondedAt, $reason, $reasonGroup, $description, $files, &$response) {
             $sedeId = isset($data['sede_id']) ? (int) $data['sede_id'] : null;
 
             $pqrs = Pqrs::create([
@@ -197,14 +201,15 @@ class PqrsService
                 'complaint_area' => $type === PqrsType::Queja->value ? ($data['complaint_area'] ?? null) : null,
                 'reason_group' => $reasonGroup,
                 'reason' => $reason,
-                'quality_attribute' => in_array($type, [PqrsType::Queja->value, PqrsType::Reclamo->value], true)
+                // El atributo de la calidad solo aplica a los reclamos.
+                'quality_attribute' => $type === PqrsType::Reclamo->value
                     ? ($data['quality_attribute'] ?? null)
                     : null,
                 // El formulario interno pide un resumen; el asunto es su comienzo.
                 'subject' => Str::limit((string) preg_replace('/\s+/u', ' ', $description), 120),
                 'description' => $description,
                 'extra_fields' => [],
-                ...Sla::deadlines($receivedAt, Sla::for($schema, $type, $risk)),
+                ...Sla::deadlines($receivedAt, Sla::for($schema, $type, $risk), Sede::countryOf($sedeId)),
             ]);
 
             $activity = $pqrs->activities()->create([
@@ -221,7 +226,7 @@ class PqrsService
                 // con esa respuesta, a cargo de quien la registró.
                 $pqrs->forceFill(['assigned_to' => $by->id, 'responded_at' => $respondedAt])->save();
 
-                $pqrs->activities()->create([
+                $response = $pqrs->activities()->create([
                     'user_id' => $by->id,
                     'type' => PqrsActivity::TYPE_RESPONSE,
                     'body' => $action,
@@ -244,8 +249,9 @@ class PqrsService
         });
 
         if ($pqrs->status->isOpen()) {
-            // Si dejó correo, recibe el acuse con su radicado.
-            $this->acknowledged = $pqrs->requester_email !== null && $this->mayAcknowledge($pqrs->requester_email);
+            // Si dejó correo, recibe el acuse con su radicado. Sin el tope
+            // diario del portal: aquí registra el personal, no un robot.
+            $this->acknowledged = $pqrs->requester_email !== null;
 
             if ($this->acknowledged) {
                 $this->safely(fn () => Notification::route('mail', $pqrs->requester_email)
@@ -254,6 +260,10 @@ class PqrsService
 
             // Avisa al equipo de la sede, como las del portal.
             PqrsArrivedAtSede::dispatch($pqrs, $tenant);
+        } elseif ($response instanceof PqrsActivity && $pqrs->requester_email !== null) {
+            // Registrada ya con su respuesta: también le llega por correo.
+            $this->safely(fn () => Notification::route('mail', $pqrs->requester_email)
+                ->notify(new PqrsRespondedNotification($pqrs, $response, $tenant)));
         }
 
         return $pqrs;
@@ -438,25 +448,48 @@ class PqrsService
         $types = collect($schema['types'])->keyBy('key');
         $reason = filled($reason) ? trim((string) $reason) : null;
 
+        // Llega el tipo («queja») o, en los reclamos con niveles de riesgo, la
+        // tipología completa («reclamo:vital»), como en el registro interno.
+        [$type, $newRisk] = PqrsRegistrationRules::splitClassification($type);
+
         if (! $types->has($type)) {
             throw ValidationException::withMessages(['type' => 'Ese tipo de solicitud no existe.']);
         }
 
-        DB::transaction(function () use ($pqrs, $type, $by, $reason, $types, $schema) {
+        if ($newRisk !== null && RiskLevel::tryFrom($newRisk) === null) {
+            throw ValidationException::withMessages(['type' => 'Ese nivel de riesgo no existe.']);
+        }
+
+        DB::transaction(function () use ($pqrs, $type, $newRisk, $by, $reason, $types, $schema) {
             $this->lockAndRefresh($pqrs);
             $from = $pqrs->type;
+            $fromRisk = $pqrs->risk_level;
 
-            if ($from === $type) {
+            // El nivel de riesgo solo aplica a los reclamos de las empresas que
+            // lo usan; si no llega, el reclamo conserva el que tenía.
+            $risk = $type === PqrsType::Reclamo->value && ! empty($schema['risk_levels'])
+                ? (RiskLevel::tryFrom((string) $newRisk) ?? $fromRisk ?? RiskLevel::Simple)
+                : null;
+
+            if ($from === $type && $fromRisk === $risk) {
                 return;
             }
 
             $this->ensureInCharge($pqrs, $by, 'type', 'reclasificarla');
 
-            $label = fn (string $key) => $types[$key]['label'] ?? (PqrsType::tryFrom($key)?->label() ?? $key);
-            // El nivel de riesgo solo aplica a los reclamos.
-            $risk = $type === PqrsType::Reclamo->value ? $pqrs->risk_level : null;
+            $label = fn (string $key, ?RiskLevel $level) => ($types[$key]['label'] ?? (PqrsType::tryFrom($key)?->label() ?? $key))
+                .($level !== null ? ' · '.$level->label() : '');
 
-            $body = "Reclasificada de «{$label($from)}» a «{$label($type)}».";
+            $body = "Reclasificada de «{$label($from, $fromRisk)}» a «{$label($type, $risk)}».";
+
+            // Cambia el tipo: el área, el motivo y el atributo de la calidad
+            // eran del tipo anterior (el atributo solo aplica a los reclamos).
+            $typification = [];
+
+            if ($from !== $type && array_filter([$pqrs->complaint_area, $pqrs->reason, $pqrs->quality_attribute]) !== []) {
+                $typification = ['complaint_area' => null, 'reason_group' => null, 'reason' => null, 'quality_attribute' => null];
+                $body .= "\nSe borró la tipificación anterior (área, motivo y atributo de la calidad): complétala de nuevo.";
+            }
 
             if ($reason !== null) {
                 $body .= "\nMotivo: {$reason}";
@@ -465,7 +498,8 @@ class PqrsService
             $pqrs->forceFill([
                 'type' => $type,
                 'risk_level' => $risk,
-                ...Sla::deadlines($pqrs->received_at ?? $pqrs->created_at, Sla::for($schema, $type, $risk)),
+                ...$typification,
+                ...Sla::deadlines($pqrs->received_at ?? $pqrs->created_at, Sla::for($schema, $type, $risk), Sede::countryOf($pqrs->sede_id)),
             ])->save();
 
             $pqrs->activities()->create([
@@ -473,9 +507,141 @@ class PqrsService
                 'type' => PqrsActivity::TYPE_RECLASSIFIED,
                 'body' => $body,
                 'is_public' => true,
-                'meta' => ['from' => $from, 'to' => $type, 'reason' => $reason],
+                'meta' => ['from' => $from, 'to' => $type, 'from_risk' => $fromRisk?->value, 'to_risk' => $risk?->value, 'reason' => $reason],
             ]);
         });
+    }
+
+    /**
+     * Tipificación de una queja o un reclamo (formato FO-127): área y motivo
+     * de la queja, o motivo y atributo de la calidad del reclamo. Se puede
+     * completar o corregir después de registrada (también las del portal).
+     * En los reclamos el atributo se precarga con el grupo del motivo.
+     *
+     * @param  array<string, mixed>  $data  complaint_area, complaint_reason, claim_reason, quality_attribute
+     */
+    public function updateTypification(Tenant $tenant, Pqrs $pqrs, User $by, array $data): void
+    {
+        $schema = $tenant->resolvedFormSchema();
+        $catalogs = $schema['catalogs'];
+        $text = fn (string $key) => is_string($data[$key] ?? null) && trim($data[$key]) !== '' ? mb_substr(trim($data[$key]), 0, 150) : null;
+        // Con lista: obligatorio y de la lista. Sin lista (la empresa no la
+        // configuró): texto libre opcional.
+        $inList = function (string $field, ?string $value, array $items, string $label): void {
+            if ($items === []) {
+                return;
+            }
+
+            if ($value === null) {
+                throw ValidationException::withMessages([$field => "Elige {$label}."]);
+            }
+
+            if (! in_array($value, $items, true)) {
+                throw ValidationException::withMessages([$field => "Elige {$label} de la lista."]);
+            }
+        };
+
+        $changes = match ($pqrs->type) {
+            PqrsType::Queja->value => (function () use ($text, $inList, $catalogs) {
+                $area = $text('complaint_area');
+                $reason = $text('complaint_reason');
+                $inList('complaint_area', $area, $catalogs['complaint_areas'], 'el área a la que va dirigida');
+                $inList('complaint_reason', $reason, $catalogs['complaint_reasons'], 'el motivo de la queja');
+
+                return ['complaint_area' => $area, 'reason_group' => null, 'reason' => $reason, 'quality_attribute' => null];
+            })(),
+            PqrsType::Reclamo->value => (function () use ($text, $inList, $catalogs) {
+                $reason = $text('claim_reason');
+                $claimReasons = collect($catalogs['claim_reasons'])->flatMap(fn (array $g) => $g['items'])->unique()->values()->all();
+                $inList('claim_reason', $reason, $claimReasons, 'el motivo del reclamo');
+
+                $attribute = PqrsRegistrationRules::qualityAttributeFor($catalogs, $reason) ?? $text('quality_attribute');
+                $inList('quality_attribute', $attribute, $catalogs['quality_attributes'], 'el atributo de la calidad');
+
+                $group = collect($catalogs['claim_reasons'])->first(fn (array $g) => in_array($reason, $g['items'], true))['group'] ?? null;
+
+                return ['complaint_area' => null, 'reason_group' => $group, 'reason' => $reason, 'quality_attribute' => $attribute];
+            })(),
+            default => throw ValidationException::withMessages([
+                'claim_reason' => 'Solo las quejas y los reclamos llevan área, motivo y atributo de la calidad.',
+            ]),
+        };
+
+        DB::transaction(function () use ($pqrs, $by, $changes) {
+            $this->lockAndRefresh($pqrs);
+            $this->ensureInCharge($pqrs, $by, 'claim_reason', 'tipificarla');
+
+            $before = $pqrs->only(array_keys($changes));
+
+            if ($before == $changes) {
+                return;
+            }
+
+            $pqrs->forceFill($changes)->save();
+
+            $lines = array_filter([
+                'Área' => $changes['complaint_area'],
+                'Motivo' => $changes['reason_group'] !== null ? "{$changes['reason_group']} · {$changes['reason']}" : $changes['reason'],
+                'Atributo de la calidad' => $changes['quality_attribute'],
+            ]);
+
+            $pqrs->activities()->create([
+                'user_id' => $by->id,
+                'type' => PqrsActivity::TYPE_NOTE,
+                'body' => "Tipificación actualizada:\n".collect($lines)->map(fn ($v, $k) => "{$k}: {$v}")->implode("\n"),
+                'is_public' => false,
+            ]);
+        });
+    }
+
+    /**
+     * Vuelve a calcular el vencimiento de las solicitudes abiertas con los
+     * plazos actuales de la empresa (p. ej. después de cambiar la matriz de
+     * tiempos de respuesta), contando desde que se recibieron. Las que
+     * cambian dejan una nota interna con el vencimiento anterior y el nuevo.
+     * Devuelve cuántas cambiaron. Debe llamarse con la base de la empresa activa.
+     */
+    public function recalculateDeadlines(Tenant $tenant, ?User $by = null): int
+    {
+        $schema = $tenant->resolvedFormSchema();
+        $countries = Sede::query()->pluck('country', 'id');
+        $changed = 0;
+
+        Pqrs::query()
+            ->whereIn('status', PqrsStatus::openValues())
+            ->orderBy('id')
+            ->each(function (Pqrs $pqrs) use ($schema, $countries, $by, &$changed) {
+                $sla = Sla::for($schema, $pqrs->type, $pqrs->risk_level);
+                $deadlines = Sla::deadlines(
+                    $pqrs->received_at ?? $pqrs->created_at,
+                    $sla,
+                    $pqrs->sede_id !== null ? ($countries[$pqrs->sede_id] ?? null) : null,
+                );
+
+                // Al segundo: la base no guarda fracciones de segundo.
+                if ($pqrs->due_at?->format('Y-m-d H:i:s') === $deadlines['due_at']->format('Y-m-d H:i:s')) {
+                    return;
+                }
+
+                $previous = $pqrs->due_at?->format('Y-m-d H:i');
+
+                DB::transaction(function () use ($pqrs, $deadlines, $sla, $previous, $by) {
+                    $pqrs->forceFill($deadlines)->save();
+
+                    $pqrs->activities()->create([
+                        'user_id' => $by?->id,
+                        'type' => PqrsActivity::TYPE_NOTE,
+                        'body' => 'Plazo actualizado con la nueva matriz de tiempos de respuesta ('.Sla::label($sla).'): '
+                            .($previous !== null ? "vencía el {$previous}, " : '')
+                            .'ahora vence el '.$deadlines['due_at']->format('Y-m-d H:i').'.',
+                        'is_public' => false,
+                    ]);
+                });
+
+                $changed++;
+            });
+
+        return $changed;
     }
 
     /**
@@ -862,9 +1028,6 @@ class PqrsService
     }
 
     /**
-     * Un fallo del correo (o de la cola) nunca debe impedir la radicación ni la respuesta.
-     */
-    /**
      * Tope diario de acuses de recibo por dirección (todas las empresas).
      *
      * Un robot que pase el «No soy un robot» podría radicar muchas veces con
@@ -879,6 +1042,9 @@ class PqrsService
         return RateLimiter::attempt($key, max(1, (int) config('pqrs.mail.acks_per_address')), fn () => true, 86400) === true;
     }
 
+    /**
+     * Un fallo del correo (o de la cola) nunca debe impedir la radicación ni la respuesta.
+     */
     protected function safely(Closure $send): void
     {
         try {

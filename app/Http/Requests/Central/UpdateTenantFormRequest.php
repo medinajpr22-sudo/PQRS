@@ -26,7 +26,7 @@ class UpdateTenantFormRequest extends FormRequest
     {
         return [
             'types' => ['required', 'array'],
-            'types.*.key' => ['required', 'distinct', Rule::in(PqrsType::values())],
+            'types.*.key' => ['required', 'distinct', Rule::in(PqrsType::activeValues())],
             'types.*.label' => ['required', 'string', 'max:60'],
             'types.*.description' => ['nullable', 'string', 'max:400'],
             'types.*.enabled' => ['required', 'boolean'],
@@ -38,6 +38,8 @@ class UpdateTenantFormRequest extends FormRequest
             'risk_sla.*.unit' => ['required', Rule::in(Sla::UNITS)],
 
             'radicado_format' => ['sometimes', Rule::in(TenantDefaults::RADICADO_FORMATS)],
+
+            'assignee_label' => ['sometimes', 'nullable', 'string', 'max:40'],
 
             ...self::catalogRules(),
 
@@ -62,6 +64,9 @@ class UpdateTenantFormRequest extends FormRequest
             'services.*' => ['required', 'string', 'max:120', 'distinct:ignore_case'],
             'privacy_policy_url' => ['nullable', 'url', 'max:190'],
             'privacy_text' => ['required', 'string', 'max:1000'],
+
+            // Recalcular el vencimiento de las PQRSF abiertas con los plazos nuevos.
+            'recalculate_open' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -108,7 +113,7 @@ class UpdateTenantFormRequest extends FormRequest
     }
 
     /**
-     * Reglas de los catálogos (las comparte el panel de la empresa).
+     * Reglas de los catálogos.
      *
      * @return array<string, array<int, mixed>>
      */
@@ -168,7 +173,7 @@ class UpdateTenantFormRequest extends FormRequest
      */
     public function schema(): array
     {
-        $data = $this->validated();
+        $data = $this->safe()->except('recalculate_open');
 
         $data['fields'] = collect($data['fields'])->map(fn (array $field) => [
             'key' => $field['key'],
@@ -188,7 +193,7 @@ class UpdateTenantFormRequest extends FormRequest
         // Lo que no venga en la petición se conserva como estaba guardado.
         $current = $this->route('tenant')?->resolvedFormSchema() ?? [];
 
-        foreach (['risk_sla', 'radicado_format', 'catalogs'] as $key) {
+        foreach (['risk_sla', 'radicado_format', 'assignee_label', 'catalogs'] as $key) {
             if (! array_key_exists($key, $data) && array_key_exists($key, $current)) {
                 $data[$key] = $current[$key];
             }

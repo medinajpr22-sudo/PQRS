@@ -64,7 +64,7 @@ class MicrosoftLogin
     }
 
     /**
-     * @return array<string, mixed>|null  Nulo si no es válido o ya venció.
+     * @return array<string, mixed>|null Nulo si no es válido o ya venció.
      */
     public function readState(?string $state): ?array
     {

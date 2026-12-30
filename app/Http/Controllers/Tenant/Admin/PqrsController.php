@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant\Admin;
 
 use App\Enums\PqrsChannel;
 use App\Enums\PqrsStatus;
+use App\Enums\PqrsType;
 use App\Enums\RiskLevel;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
@@ -17,6 +18,7 @@ use App\Services\PqrsExport;
 use App\Services\PqrsFormRules;
 use App\Services\PqrsRegistrationRules;
 use App\Services\PqrsService;
+use App\Support\CompanyMessages;
 use App\Support\PqrsFilters;
 use App\Support\Sla;
 use App\Support\UploadLimits;
@@ -43,11 +45,11 @@ class PqrsController extends Controller
         $user = $request->user();
 
         $pqrs = $filters->apply(Pqrs::query()->visibleTo($user), $user)
-            ->with(['assignee:id,name', 'sede:id,name'])
+            ->with(['assignee:id,name,role', 'sede:id,name'])
             ->latest('id')
             ->paginate(10)
             ->withQueryString()
-            ->through(fn (Pqrs $p) => self::listItem($p, $types));
+            ->through(fn (Pqrs $p) => self::listItem($p, $types, $schema['assignee_label']));
 
         return Inertia::render('tenant/admin/pqrs/index', [
             'pqrs' => $pqrs,
@@ -113,9 +115,7 @@ class PqrsController extends Controller
 
         return Inertia::render('tenant/admin/pqrs/show', [
             'pqrs' => [
-                ...self::listItem($pqrs, $types),
-                'channel' => $pqrs->channel,
-                'channel_label' => PqrsChannel::labelFor($pqrs->channel),
+                ...self::listItem($pqrs, $types, $schema['assignee_label']),
                 'received_at' => $pqrs->received_at ?? $pqrs->created_at,
                 'registered_by' => $pqrs->registeredBy?->name,
                 // Área, motivo y atributo de la calidad (quejas y reclamos).
@@ -125,9 +125,9 @@ class PqrsController extends Controller
                     'reason' => $pqrs->reason,
                     'quality_attribute' => $pqrs->quality_attribute,
                 ]) ?: null,
-                // Llegó por otro medio o sin correo: al responder se pide la
-                // fecha real en que se le respondió al usuario.
-                'asks_response_date' => $pqrs->channel !== PqrsChannel::Web->value || $pqrs->requester_email === null,
+                // Sin correo ni código no puede entrar a la consulta pública.
+                'can_track' => $pqrs->requester_email !== null || $pqrs->tracking_code !== null,
+                'asks_response_date' => $pqrs->asksResponseDate(),
                 'requester_document_type' => $pqrs->requester_document_type,
                 'requester_document_type_label' => PqrsFormRules::DOCUMENT_TYPES[$pqrs->requester_document_type] ?? null,
                 'requester_document' => $pqrs->requester_document,
@@ -168,16 +168,25 @@ class PqrsController extends Controller
             'canChangeStatus' => $pqrs->canBeHandledBy($request->user()),
             // Un responsable desactivado o sin la sede no bloquea a los demás.
             'assigneeAvailable' => $pqrs->hasAvailableAssignee(),
-            // Cualquier sede activa: si el paciente se equivocó, se traslada.
-            // Tipos a los que se puede reclasificar (los habilitados de la empresa).
-            'types' => collect($tenant->resolvedFormSchema()['types'])
-                ->filter(fn (array $t) => ($t['enabled'] ?? true) || $t['key'] === $pqrs->type)
-                ->map(fn (array $t) => ['value' => $t['key'], 'label' => $t['label']])
+            // Clasificaciones a las que se puede reclasificar: los tipos vigentes
+            // y, si la empresa usa niveles de riesgo, cada tipología de
+            // reclamo («Reclamo · Riesgo vital»), como en el registro interno.
+            'types' => collect(PqrsRegistrationRules::classifications($schema))
+                ->map(fn (array $c) => ['value' => $c['value'], 'label' => $c['label']])
                 ->values(),
-            'sedes' => Sede::active()->orderBy('name')->get(['id', 'name'])
-                ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name]),
+            'classification' => self::classificationOf($pqrs, $schema),
+            // Área, motivo y atributo de la calidad: solo quejas y reclamos.
+            'typification' => in_array($pqrs->type, [PqrsType::Queja->value, PqrsType::Reclamo->value], true) ? [
+                'complaint_areas' => $schema['catalogs']['complaint_areas'],
+                'complaint_reasons' => $schema['catalogs']['complaint_reasons'],
+                'claim_reasons' => $schema['catalogs']['claim_reasons'],
+                'quality_attributes' => $schema['catalogs']['quality_attributes'],
+                'quality_by_reason' => (object) PqrsRegistrationRules::qualityByReason($schema['catalogs']),
+            ] : null,
+            // Cualquier sede activa: si el paciente se equivocó, se traslada.
+            'sedes' => Sede::portalOptions(),
             // Plantillas de respuesta rápida de la empresa («Ayuda a redactar»).
-            'companyTemplates' => \App\Support\CompanyMessages::for($tenant)['templates'],
+            'companyTemplates' => CompanyMessages::for($tenant)['templates'],
         ]);
     }
 
@@ -250,12 +259,47 @@ class PqrsController extends Controller
     }
 
     /**
+     * Clasificación actual: el tipo o, en los reclamos con nivel de riesgo,
+     * «reclamo:vital» (el mismo valor de las opciones de reclasificación).
+     *
+     * @param  array<string, mixed>  $schema
+     */
+    public static function classificationOf(Pqrs $pqrs, array $schema): string
+    {
+        return $pqrs->type === PqrsType::Reclamo->value && $pqrs->risk_level !== null && ! empty($schema['risk_levels'])
+            ? "{$pqrs->type}:{$pqrs->risk_level->value}"
+            : $pqrs->type;
+    }
+
+    /**
+     * Completa o corrige la tipificación de una queja o un reclamo.
+     */
+    public function updateTypification(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
+    {
+        $data = $request->validate([
+            'complaint_area' => ['nullable', 'string', 'max:150'],
+            'complaint_reason' => ['nullable', 'string', 'max:150'],
+            'claim_reason' => ['nullable', 'string', 'max:150'],
+            'quality_attribute' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        /** @var Tenant $tenant */
+        $tenant = tenant();
+
+        $service->updateTypification($tenant, $pqrs, $request->user(), $data);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Tipificación actualizada.']);
+
+        return back();
+    }
+
+    /**
      * Reclasifica la PQRSF (p. ej. radicada como queja pero es una felicitación).
      */
     public function changeType(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
     {
         $data = $request->validate([
-            'type' => ['required', 'string', 'max:30'],
+            'type' => ['required', 'string', 'max:40'],
             'reason' => ['nullable', 'string', 'max:1000'],
         ], [], ['type' => 'tipo', 'reason' => 'motivo']);
 
@@ -364,15 +408,16 @@ class PqrsController extends Controller
 
     /**
      * @param  Collection<string, array<string, mixed>>  $types
+     * @param  string|null  $assigneeLabel  Cargo del responsable (Pqrs::assigneeName)
      * @return array<string, mixed>
      */
-    public static function listItem(Pqrs $pqrs, Collection $types): array
+    public static function listItem(Pqrs $pqrs, Collection $types, ?string $assigneeLabel = null): array
     {
         return [
             'id' => $pqrs->id,
             'radicado' => $pqrs->radicado,
             'type' => $pqrs->type,
-            'type_label' => $types[$pqrs->type]['label'] ?? $pqrs->type,
+            'type_label' => $types[$pqrs->type]['label'] ?? (PqrsType::tryFrom($pqrs->type)?->label() ?? $pqrs->type),
             'status' => $pqrs->status->value,
             'status_label' => $pqrs->status->label(),
             'subject' => $pqrs->subject,
@@ -381,13 +426,14 @@ class PqrsController extends Controller
             'created_at' => $pqrs->created_at,
             'received_at' => $pqrs->received_at ?? $pqrs->created_at,
             'channel' => $pqrs->channel,
+            'channel_label' => PqrsChannel::labelFor($pqrs->channel),
             'due_at' => $pqrs->due_at,
             'is_overdue' => $pqrs->isOverdue(),
             // Semáforo calculado en el servidor (depende del plazo de cada una).
             'due_state' => $pqrs->dueState(),
             'hours_open' => $pqrs->hoursOpen(),
             'answered_on_time' => $pqrs->answeredOnTime(),
-            'assignee' => $pqrs->assignee?->only(['id', 'name']),
+            'assignee' => $pqrs->assignee ? ['id' => $pqrs->assignee->id, 'name' => $pqrs->assigneeName($assigneeLabel)] : null,
             'sede' => $pqrs->sede?->only(['id', 'name']),
             'risk_level' => $pqrs->risk_level?->value,
             'risk_label' => $pqrs->risk_level?->label(),

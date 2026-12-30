@@ -71,6 +71,11 @@ return [
             'title' => 'Risco iminente',
             'description' => 'Envolve risco iminente para a vida ou a integridade da pessoa: uma condição clínica de risco vital, ou que pode piorar rapidamente sem o atendimento necessário em curto prazo.',
         ],
+        'vital_menor' => [
+            'label' => 'Risco vital (menor de idade)',
+            'title' => 'Risco iminente para um menor',
+            'description' => 'Risco iminente para a vida ou a integridade de uma criança ou adolescente (menor de 18 anos). É atendido antes de todos os demais.',
+        ],
     ],
 
     'documents' => [

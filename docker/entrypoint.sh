@@ -37,9 +37,10 @@ as_www "php artisan optimize:clear" >/dev/null 2>&1 \
   || as_www "php artisan config:clear && php artisan route:clear && php artisan view:clear" >/dev/null 2>&1 \
   || true
 
-if [ "$ROLE" = "web" ]; then
-  [ -L public/storage ] || as_www "php artisan storage:link" || true
+# También en el worker: los correos buscan ahí el logo de la empresa.
+[ -L public/storage ] || as_www "php artisan storage:link" || true
 
+if [ "$ROLE" = "web" ]; then
   # Primero las tablas (cache, sesiones, colas…) y después las cachés.
   if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
     echo "==> Migraciones…"

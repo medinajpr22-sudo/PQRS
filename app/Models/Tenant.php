@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PqrsStatus;
+use App\Enums\PqrsType;
 use App\Enums\UserRole;
 use App\Support\Locales;
 use App\Support\SurveyDefaults;
@@ -252,7 +253,8 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             }
         }
 
-        return $key;
+        // Un tipo retirado (p. ej. Denuncia) ya no está en el formulario.
+        return PqrsType::tryFrom($key)?->label() ?? $key;
     }
 
     public function primaryDomain(): ?string

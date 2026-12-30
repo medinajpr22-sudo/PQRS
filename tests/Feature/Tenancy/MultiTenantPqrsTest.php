@@ -5,15 +5,20 @@ use AltchaOrg\Altcha\Altcha;
 use AltchaOrg\Altcha\Challenge;
 use AltchaOrg\Altcha\Payload;
 use AltchaOrg\Altcha\SolveChallengeOptions;
+use App\Enums\LoginMethod;
 use App\Enums\PqrsStatus;
 use App\Enums\RiskLevel;
 use App\Enums\UserRole;
+use App\Http\Controllers\Auth\MicrosoftLoginController;
+use App\Http\Controllers\Tenant\Admin\AuthController;
 use App\Http\Controllers\Tenant\PqrsTrackingController;
 use App\Mail\MicrosoftGraphTransport;
 use App\Models\Pqrs;
+use App\Models\PqrsActivity;
 use App\Models\PqrsAttachment;
 use App\Models\PqrsDeletion;
 use App\Models\Sede;
+use App\Models\SurveyResponse;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Notifications\NewPqrsForSedeNotification;
@@ -21,11 +26,19 @@ use App\Notifications\PqrsAssignedNotification;
 use App\Notifications\PqrsReceivedNotification;
 use App\Notifications\PqrsRespondedNotification;
 use App\Rules\EmailDomainReceivesMail;
+use App\Services\MicrosoftLogin;
 use App\Services\TenantProvisioner;
+use App\Support\BusinessDays;
+use App\Support\Catalogs;
+use App\Support\CompanyMessages;
 use App\Support\MailBranding;
+use App\Support\Sla;
+use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Queue\Middleware\RateLimited;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
@@ -33,6 +46,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use OpenSpout\Reader\XLSX\Reader;
 use Symfony\Component\Mime\Email;
@@ -200,7 +214,8 @@ test('a citizen can file a pqrs, gets a radicado and an email', function () {
     expect($pqrs->radicado)->toBe('DEL-'.now()->year.'-00001')
         ->and($pqrs->status)->toBe(PqrsStatus::EnTramite)
         ->and($pqrs->requester_email)->toBe('ciudadano@example.com')
-        ->and($pqrs->due_at->isAfter(now()->addDays(14)))->toBeTrue();
+        // Petición: 10 días hábiles (al menos 12 días calendario).
+        ->and($pqrs->due_at->isAfter(now()->addDays(11)))->toBeTrue();
 
     Notification::assertSentOnDemand(PqrsReceivedNotification::class);
 });
@@ -569,7 +584,7 @@ test('agents only see and manage pqrs from their own sedes', function () {
     $this->actingAs($agente)->get(portal($tenant, 'admin/pqrs'))
         ->assertInertia(fn ($page) => $page->where('pqrs.total', 1)->where('pqrs.data.0.radicado', $deNeiva));
     $this->actingAs($agente)->get(portal($tenant, 'admin'))
-        ->assertInertia(fn ($page) => $page->where('stats.total', 1)->has('bySede', 1));
+        ->assertInertia(fn ($page) => $page->where('stats.total', 1)->where('bySede', null));
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs'))
         ->assertInertia(fn ($page) => $page->where('pqrs.total', 2));
     $this->actingAs($admin)->get(portal($tenant, 'admin'))
@@ -855,9 +870,10 @@ test('reclamos ask for a risk level only when the company enables it', function 
 
     // Con la opción: obligatorio en reclamos, válido y se guarda.
     $con = makeCompany('alfa', ['risk_levels' => true]);
-    $this->get(portal($con, '/'))->assertInertia(fn ($page) => $page->has('riskLevels', 3));
+    // Simple, priorizado, vital y vital de un menor de edad.
+    $this->get(portal($con, '/'))->assertInertia(fn ($page) => $page->has('riskLevels', 4));
     $this->get(portal($con, 'radicar?tipo=reclamo&riesgo=vital'))
-        ->assertInertia(fn ($page) => $page->has('riskLevels', 3)->where('initialRisk', 'vital'));
+        ->assertInertia(fn ($page) => $page->has('riskLevels', 4)->where('initialRisk', 'vital'));
 
     $this->post(portal($con, 'radicar'), validSubmission(['type' => 'reclamo']))->assertSessionHasErrors('risk_level');
     $this->post(portal($con, 'radicar'), validSubmission(['type' => 'reclamo', 'risk_level' => 'grave']))->assertSessionHasErrors('risk_level');
@@ -918,6 +934,41 @@ test('each company can have its own admin panel colors', function () {
             ->where('context', 'tenant')
             ->where('tenant.theme.panel_color', '#111111')
             ->where('myOpenPqrs', 0));
+});
+
+test('the business plan brings the brand palette without replacing own colors', function () {
+    $superAdmin = User::factory()->create();
+    $brand = ['panel_color' => '#cf3400', 'panel_accent' => '#cf3400', 'panel_highlight' => '#f57d00', 'primary_color' => '#cf3400'];
+
+    // La empresa nueva con plan Empresarial nace con la paleta.
+    $this->actingAs($superAdmin)->post(route('tenants.store'), [
+        'name' => 'Salud Nueva',
+        'plan' => 'empresarial',
+        'subdomain' => 'salud-nueva',
+        'database' => 'pqrs_salud_nueva',
+        'admin_name' => 'Ana Admin',
+        'admin_email' => 'ana@salud-nueva.test',
+        'admin_password' => 'password123',
+    ])->assertSessionHasNoErrors();
+    expect(Tenant::find('salud-nueva')->resolvedTheme())->toMatchArray($brand);
+
+    // Al cambiar de plan la toma si tiene los colores de fábrica; si ya tiene
+    // colores propios, se respetan.
+    $change = fn (Tenant $tenant) => $this->actingAs($superAdmin)->put(route('tenants.update', $tenant), [
+        'name' => $tenant->name,
+        'plan' => 'empresarial',
+        'status' => 'active',
+        'radicado_prefix' => $tenant->radicado_prefix,
+        'domains' => $tenant->domains->pluck('domain')->all(),
+    ])->assertSessionHasNoErrors();
+
+    $change($factory = makeCompany('fabrica'));
+    expect(Tenant::find($factory->id)->resolvedTheme())->toMatchArray($brand);
+
+    $own = makeCompany('propia');
+    $own->update(['theme' => [...($own->theme ?? []), 'panel_color' => '#111111']]);
+    $change($own->fresh());
+    expect(Tenant::find('propia')->resolvedTheme())->toMatchArray(['panel_color' => '#111111', 'panel_accent' => '#c62833']);
 });
 
 test('logging in records the last access shown in the users page', function () {
@@ -1058,24 +1109,20 @@ test('only the person in charge answers and agents cannot take a pqrs from someo
     expect($tenant->run(fn () => Pqrs::sole()->assigned_to))->toBe($admin->id);
 });
 
-test('the company admin changes its own colors and agents cannot', function () {
+test('company staff cannot see or change catalogs, deadlines or colors', function () {
     $tenant = makeCompany('pintura');
     [$admin, $agente] = $tenant->run(fn () => [User::first(), makeStaff('pedro')]);
-    $colors = ['primary_color' => '#15803D', 'accent_color' => '#e11d48', 'panel_color' => '#064e3b', 'panel_accent' => '#1d4ed8'];
+    $before = [$tenant->fresh()->resolvedFormSchema(), $tenant->fresh()->resolvedTheme()];
 
-    $this->actingAs($agente)->get(portal($tenant, 'admin/colores'))->assertForbidden();
-    $this->actingAs($agente)->put(portal($tenant, 'admin/colores'), $colors)->assertForbidden();
+    // Solo el super administrador, desde el panel central.
+    foreach ([$admin, $agente] as $user) {
+        foreach (['admin/catalogos', 'admin/colores'] as $path) {
+            $this->actingAs($user)->get(portal($tenant, $path))->assertNotFound();
+            $this->actingAs($user)->put(portal($tenant, $path), ['primary_color' => '#15803d'])->assertNotFound();
+        }
+    }
 
-    $this->actingAs($admin)->get(portal($tenant, 'admin/colores'))
-        ->assertInertia(fn ($page) => $page->component('tenant/admin/colors')->has('colors.panel_color'));
-    $this->actingAs($admin)->put(portal($tenant, 'admin/colores'), [...$colors, 'panel_color' => 'verde'])
-        ->assertSessionHasErrors('panel_color');
-    $this->actingAs($admin)->put(portal($tenant, 'admin/colores'), $colors)->assertSessionHasNoErrors();
-
-    $theme = Tenant::find('pintura')->resolvedTheme();
-
-    expect($theme)->toMatchArray(['primary_color' => '#15803d', 'panel_color' => '#064e3b', 'panel_accent' => '#1d4ed8'])
-        ->and($theme['layout'])->toBe('corporate');
+    expect([$tenant->fresh()->resolvedFormSchema(), $tenant->fresh()->resolvedTheme()])->toBe($before);
 });
 
 test('new pqrs are emailed to the agents of their sede', function () {
@@ -1667,7 +1714,7 @@ test('the dashboard computes the on-time rate in the database', function () {
 });
 
 test('the dashboard groups pqrsf by received month and separates compliments', function () {
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-10 15:00:00'));
     $tenant = makeCompany('tendencia');
     $admin = $tenant->run(fn () => User::first());
 
@@ -1756,7 +1803,7 @@ test('the super admin command asks for a strong password and never prints it', f
         ->expectsQuestion('Nombre', 'Yoni')
         ->expectsQuestion('Correo', 'Yoni@Plataforma.test')
         ->expectsQuestion('Contraseña (no se muestra)', 'corta')
-        ->expectsOutputToContain('contraseña')
+        ->expectsOutputToContain('Contraseña debe')
         ->assertFailed();
     expect(User::count())->toBe(0);
 
@@ -2187,13 +2234,13 @@ function fakeMicrosoft(string $email): void
  *
  * @return array{0: string, 1: array<string, mixed>}
  */
-function microsoftState(\Illuminate\Testing\TestResponse $response): array
+function microsoftState(TestResponse $response): array
 {
     $location = (string) $response->headers->get('Location');
     expect($location)->toStartWith('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize');
     parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
 
-    return [$query['state'], app(\App\Services\MicrosoftLogin::class)->readState($query['state'])];
+    return [$query['state'], app(MicrosoftLogin::class)->readState($query['state'])];
 }
 
 test('company staff sign in with microsoft only if they already exist', function () {
@@ -2242,7 +2289,7 @@ test('microsoft accounts without a user or deactivated cannot sign in', function
         $this->withSession(['microsoft_login.nonce' => $data['nonce']])
             ->get($complete)
             ->assertRedirect(portal($tenant, 'admin/login'))
-            ->assertSessionHasErrors(['email' => \App\Http\Controllers\Auth\MicrosoftLoginController::NO_ACCOUNT]);
+            ->assertSessionHasErrors(['email' => MicrosoftLoginController::NO_ACCOUNT]);
         $this->assertGuest();
     }
 
@@ -2300,8 +2347,8 @@ test('super admins can be limited to microsoft or to their password', function (
 
     $soloMs = User::where('email', 'solo-ms@plataforma.test')->sole();
     $clave = User::where('email', 'clave@plataforma.test')->sole();
-    expect($soloMs->loginMethod())->toBe(\App\Enums\LoginMethod::Microsoft)
-        ->and($clave->loginMethod())->toBe(\App\Enums\LoginMethod::Password);
+    expect($soloMs->loginMethod())->toBe(LoginMethod::Microsoft)
+        ->and($clave->loginMethod())->toBe(LoginMethod::Password);
 
     $asMe()->get(route('super-admins.index'))
         ->assertInertia(fn (Assert $page) => $page
@@ -2361,12 +2408,12 @@ test('super admins can be limited to microsoft or to their password', function (
     $asMe()->put(route('super-admins.update', $soloMs), [
         'name' => 'Solo MS', 'email' => 'solo-ms@plataforma.test', 'login_method' => 'both', 'password' => 'Clave-Nueva-2026',
     ])->assertSessionHasNoErrors();
-    expect($soloMs->fresh()->loginMethod())->toBe(\App\Enums\LoginMethod::Both);
+    expect($soloMs->fresh()->loginMethod())->toBe(LoginMethod::Both);
 });
 
 test('the super admin downloads the monthly FO-127 report of a company', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-11-25 15:00:00'));
     [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('informe-central');
     $superAdmin = User::factory()->create();
 
@@ -2540,7 +2587,7 @@ test('the super admin creates and edits company users and sedes', function () {
     expect(tenancy()->initialized)->toBeFalse();
 
     $carla = $tenant->run(fn () => User::where('email', 'carla@omega.test')->with('sedes')->sole());
-    expect($carla->loginMethod())->toBe(\App\Enums\LoginMethod::Microsoft)
+    expect($carla->loginMethod())->toBe(LoginMethod::Microsoft)
         ->and($carla->sedes->pluck('id')->all())->toBe([$neiva->id])
         ->and($carla->is_active)->toBeTrue();
 
@@ -2570,7 +2617,7 @@ test('the super admin creates and edits company users and sedes', function () {
     $asSuperAdmin()->put($carlaUrl, [...$base, 'login_method' => 'password', 'password' => 'Clave-Carla-2026'])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
-    expect($tenant->run(fn () => User::find($carla->id)->loginMethod()))->toBe(\App\Enums\LoginMethod::Password);
+    expect($tenant->run(fn () => User::find($carla->id)->loginMethod()))->toBe(LoginMethod::Password);
 
     $this->app['auth']->forgetGuards();
     $this->post(portal($tenant, 'admin/login'), ['email' => 'carla@omega.test', 'password' => 'Clave-Carla-2026'])
@@ -2600,14 +2647,14 @@ test('the super admin creates and edits company users and sedes', function () {
     $tenant->run(function () use ($carla) {
         expect(Pqrs::sole()->assigned_to)->toBeNull()
             ->and(User::find($carla->id)->is_active)->toBeFalse()
-            ->and(\App\Models\PqrsActivity::where('type', \App\Models\PqrsActivity::TYPE_ASSIGNED)->latest('id')->first()->user_id)->toBeNull();
+            ->and(PqrsActivity::where('type', PqrsActivity::TYPE_ASSIGNED)->latest('id')->first()->user_id)->toBeNull();
     });
 });
 
 test('password only users cannot sign in with microsoft', function () {
     $tenant = makeCompany('entrapass');
     $callback = route('microsoft.callback');
-    $tenant->run(fn () => makeStaff('clave')->forceFill(['login_method' => \App\Enums\LoginMethod::Password])->save());
+    $tenant->run(fn () => makeStaff('clave')->forceFill(['login_method' => LoginMethod::Password])->save());
 
     fakeMicrosoft('clave@staff.test');
     [$state, $data] = microsoftState($this->get(portal($tenant, 'admin/login/microsoft')));
@@ -2616,7 +2663,7 @@ test('password only users cannot sign in with microsoft', function () {
     $this->withSession(['microsoft_login.nonce' => $data['nonce']])
         ->get($complete)
         ->assertRedirect(portal($tenant, 'admin/login'))
-        ->assertSessionHasErrors(['email' => \App\Http\Controllers\Tenant\Admin\AuthController::MICROSOFT_NOT_ALLOWED]);
+        ->assertSessionHasErrors(['email' => AuthController::MICROSOFT_NOT_ALLOWED]);
     $this->assertGuest();
 
     // Con contraseña sí entra.
@@ -2638,9 +2685,9 @@ test('the super admin chooses how company users sign in', function () {
     ])->assertSessionHasNoErrors();
 
     expect($tenant->run(fn () => User::where('email', 'solo@psiq.test')->sole()->loginMethod()))
-        ->toBe(\App\Enums\LoginMethod::Microsoft)
+        ->toBe(LoginMethod::Microsoft)
         ->and($tenant->run(fn () => User::find($admin->id)->loginMethod()))
-        ->toBe(\App\Enums\LoginMethod::Both);
+        ->toBe(LoginMethod::Both);
 });
 
 /*
@@ -2704,7 +2751,7 @@ test('radicados can be numbered per sede', function () {
 test('response deadlines follow each classification and risk level', function () {
     Notification::fake();
     // Martes 1 de diciembre de 2026, 10:00.
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 10:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-01 10:00:00'));
 
     $tenant = makeCompany('plazos', [
         'risk_levels' => true,
@@ -2724,10 +2771,10 @@ test('response deadlines follow each classification and risk level', function ()
         'Vital' => '2026-12-02 10:00',     // 24 horas
         'Simple' => '2026-12-04 10:00',    // 72 horas
         'Queja' => '2026-12-06 23:59',     // 5 días calendario
-        // 15 días hábiles (sin fines de semana ni festivos, como el 8 de diciembre).
-        'Petición' => \App\Support\BusinessDays::add(now(), 15)->format('Y-m-d H:i'),
+        // 10 días hábiles (sin fines de semana ni festivos, como el 8 de diciembre).
+        'Petición' => BusinessDays::add(now(), 10)->format('Y-m-d H:i'),
     ]);
-    expect($due['Petición'])->toBe('2026-12-23 23:59');
+    expect($due['Petición'])->toBe('2026-12-16 23:59');
 
     // Al reclasificar se recalcula con el plazo nuevo (desde la radicación).
     $admin = $tenant->run(fn () => User::first());
@@ -2786,43 +2833,6 @@ test('the super admin configures deadlines, radicado format and catalogs', funct
     $this->post(portal($tenant, 'radicar'), validSubmission(['type' => 'derecho_peticion']))->assertSessionHasNoErrors();
 });
 
-test('company admins edit their catalogs and deadlines, agents cannot', function () {
-    $tenant = makeCompany('catalogo', ['risk_levels' => true]);
-    [$admin, $agente] = $tenant->run(fn () => [User::first(), makeStaff('ana')]);
-
-    $this->actingAs($agente)->get(portal($tenant, 'admin/catalogos'))->assertForbidden();
-
-    $this->actingAs($admin)->get(portal($tenant, 'admin/catalogos'))
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('tenant/admin/catalogs')
-            ->has('riskLevels', 3)
-            ->has('template.eps')
-            ->where('settings.risk_sla.priorizado', ['value' => 48, 'unit' => 'hours']));
-
-    $settings = \App\Http\Controllers\Tenant\Admin\CatalogController::settingsFrom($tenant->resolvedFormSchema());
-    $types = collect($settings['types'])->map(fn (array $t) => $t['key'] === 'queja'
-        ? [...$t, 'sla_days' => 8, 'sla_unit' => 'hours', 'label' => 'Otro nombre', 'enabled' => false]
-        : $t)->all();
-
-    $this->actingAs($admin)->put(portal($tenant, 'admin/catalogos'), [
-        ...$settings,
-        'types' => $types,
-        'services' => ['Hemodiálisis', 'Nefroprevención'],
-        'catalogs' => [...$settings['catalogs'], 'eps' => ['Nueva EPS', 'Sanitas'], 'quality_attributes' => ['Oportunidad']],
-    ])->assertSessionHasNoErrors();
-
-    $saved = $tenant->fresh()->resolvedFormSchema();
-    $queja = collect($saved['types'])->firstWhere('key', 'queja');
-
-    // Solo cambia el plazo: el nombre y si está habilitado siguen igual.
-    expect($queja)->toMatchArray(['sla_days' => 8, 'sla_unit' => 'hours', 'label' => 'Queja', 'enabled' => true])
-        ->and($saved['services'])->toBe(['Hemodiálisis', 'Nefroprevención'])
-        ->and($saved['catalogs']['eps'])->toBe(['Nueva EPS', 'Sanitas'])
-        ->and($saved['catalogs']['quality_attributes'])->toBe(['Oportunidad']);
-
-    $this->actingAs($agente)->put(portal($tenant, 'admin/catalogos'), $settings)->assertForbidden();
-});
-
 /*
 |--------------------------------------------------------------------------
 | Fase 2: registro interno de PQRSF (buzón, correo, radicado escrito)
@@ -2839,7 +2849,7 @@ function makeHealthCompany(string $id): array
     $tenant = makeCompany($id, [
         'risk_levels' => true,
         'services' => ['Hemodiálisis', 'Consulta externa'],
-        'catalogs' => \App\Support\Catalogs::healthTemplate(),
+        'catalogs' => Catalogs::healthTemplate(),
     ]);
 
     [$neiva, $yopal, $admin] = $tenant->run(fn () => [makeSede('Neiva'), makeSede('Yopal'), User::first()]);
@@ -2863,7 +2873,7 @@ function internalSubmission(array $overrides = []): array
         'affected_name' => 'María Arrieta',
         'affected_document_type' => 'CC',
         'affected_document' => '43803746',
-        'eps' => 'Savia Salud',
+        'eps' => 'SAVIA SALUD',
         'health_regime' => 'subsidiado',
         'service' => 'Hemodiálisis',
         'classification' => 'peticion',
@@ -2873,7 +2883,7 @@ function internalSubmission(array $overrides = []): array
 
 test('staff register pqrs that arrive by other channels', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-09 15:00:00'));
     [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('interno');
     $agente = $tenant->run(fn () => makeStaff('carla', sedes: [$neiva]));
 
@@ -2887,7 +2897,7 @@ test('staff register pqrs that arrive by other channels', function () {
     $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), internalSubmission(['sede_id' => $yopal->id]))
         ->assertSessionHasErrors('sede_id');
 
-    // Queja anónima del buzón: pide área, motivo y atributo de la calidad.
+    // Queja anónima del buzón: pide área y motivo (el atributo de la calidad es solo de reclamos).
     $queja = internalSubmission([
         'sede_id' => $neiva->id,
         'anonymous' => '1',
@@ -2896,7 +2906,8 @@ test('staff register pqrs that arrive by other channels', function () {
         'description' => 'El personal de recepción fue grosero con mi mamá.',
     ]);
     $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), [...$queja, 'complaint_area' => 'Cocina'])
-        ->assertSessionHasErrors(['complaint_area', 'complaint_reason', 'quality_attribute']);
+        ->assertSessionHasErrors(['complaint_area', 'complaint_reason'])
+        ->assertSessionDoesntHaveErrors('quality_attribute');
 
     $this->actingAs($agente)->post(portal($tenant, 'admin/pqrs'), [
         ...$queja,
@@ -2911,7 +2922,7 @@ test('staff register pqrs that arrive by other channels', function () {
             'channel' => 'buzon',
             'complaint_area' => 'Recepción',
             'reason' => 'Trato irrespetuoso y poco humanizado',
-            'quality_attribute' => 'Oportunidad',
+            'quality_attribute' => null,
             'is_anonymous' => true,
             'requester_name' => 'Anónimo',
             'affected_document' => null,
@@ -2921,8 +2932,8 @@ test('staff register pqrs that arrive by other channels', function () {
         ])
         ->and($pqrs->status)->toBe(PqrsStatus::EnTramite)
         ->and($pqrs->received_at->format('Y-m-d H:i'))->toBe('2026-12-07 08:30')
-        // El plazo se cuenta desde que se recibió, no desde que se registró.
-        ->and($pqrs->due_at->format('Y-m-d H:i'))->toBe(\App\Support\BusinessDays::add($pqrs->received_at, 15)->format('Y-m-d H:i'));
+        // El plazo (queja: 5 días hábiles) se cuenta desde que se recibió, no desde que se registró.
+        ->and($pqrs->due_at->format('Y-m-d H:i'))->toBe(BusinessDays::add($pqrs->received_at, 5)->format('Y-m-d H:i'));
 
     // Reclamo de riesgo vital: 24 horas desde que se recibió; el motivo guarda su grupo.
     $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
@@ -2936,7 +2947,7 @@ test('staff register pqrs that arrive by other channels', function () {
 
     $reclamo = $tenant->run(fn () => Pqrs::latest('id')->first());
     expect($reclamo->only(['type', 'reason_group', 'reason']))
-        ->toBe(['type' => 'reclamo', 'reason_group' => 'Seguridad / Biomédica / Insumos', 'reason' => 'Fallas en máquinas de hemodiálisis'])
+        ->toBe(['type' => 'reclamo', 'reason_group' => 'Seguridad', 'reason' => 'Fallas en máquinas de hemodiálisis'])
         ->and($reclamo->risk_level)->toBe(RiskLevel::Vital)
         ->and($reclamo->due_at->format('Y-m-d H:i'))->toBe('2026-12-10 07:00');
 
@@ -2953,7 +2964,7 @@ test('staff register pqrs that arrive by other channels', function () {
         'affected_document_type' => 'NR',
         'affected_document' => '',
         'health_regime' => 'no_refiere',
-        'eps' => 'No refiere',
+        'eps' => 'NO REFIERE',
     ]))->assertSessionHasNoErrors();
 
     // La ve en el listado de su sede y en su detalle con canal y tipificación.
@@ -2967,7 +2978,7 @@ test('staff register pqrs that arrive by other channels', function () {
 
 test('pqrs already answered are registered as finished, only with the real date', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-09 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-09 15:00:00'));
     [$tenant, $neiva, , $admin] = makeHealthCompany('cierre');
 
     // Fecha sin acción, o anterior a la de recibido: no.
@@ -3039,22 +3050,22 @@ test('agents without sedes cannot register pqrs', function () {
 */
 
 test('the due soon warning depends on each deadline', function () {
-    $from = \Illuminate\Support\Carbon::parse('2026-12-01 10:00:00');
+    $from = Carbon::parse('2026-12-01 10:00:00');
 
     // Vital (24 h): amarillo 6 h antes. Petición (15 días hábiles): 3 días antes.
-    expect(\App\Support\Sla::deadlines($from, ['value' => 24, 'unit' => 'hours']))
+    expect(Sla::deadlines($from, ['value' => 24, 'unit' => 'hours']))
         ->toMatchArray([
-            'due_at' => \Carbon\CarbonImmutable::parse('2026-12-02 10:00:00'),
-            'warn_at' => \Carbon\CarbonImmutable::parse('2026-12-02 04:00:00'),
+            'due_at' => CarbonImmutable::parse('2026-12-02 10:00:00'),
+            'warn_at' => CarbonImmutable::parse('2026-12-02 04:00:00'),
         ]);
 
-    $peticion = \App\Support\Sla::deadlines($from, ['value' => 15, 'unit' => 'business_days']);
+    $peticion = Sla::deadlines($from, ['value' => 15, 'unit' => 'business_days']);
     expect($peticion['warn_at']->toDateTimeString())->toBe($peticion['due_at']->subDays(3)->toDateTimeString());
 });
 
 test('the list shows the traffic light, hours open and filters by channel, risk and light', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 10:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-01 10:00:00'));
     [$tenant, $neiva, , $admin] = makeHealthCompany('semaforo');
 
     $this->post(portal($tenant, 'radicar'), validSubmission(['sede_id' => $neiva->id, 'type' => 'reclamo', 'risk_level' => 'vital', 'subject' => 'Vital']));
@@ -3067,7 +3078,7 @@ test('the list shows the traffic light, hours open and filters by channel, risk 
 
     // 20 horas después: el vital está por vencer; los demás, en plazo.
     // (La lista va de la más nueva a la más antigua: registrada, petición, vital.)
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-02 06:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-02 06:00:00'));
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('pqrs.data.2.subject', 'Vital')
@@ -3084,13 +3095,13 @@ test('the list shows the traffic light, hours open and filters by channel, risk 
             ->where('dueCounts', ['on_time' => 2, 'due_soon' => 1, 'overdue' => 0]));
 
     // Pasadas las 24 horas, vencida.
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-02 11:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-02 11:00:00'));
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?due=overdue'))
         ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.due_state', 'overdue'));
 
     // Por canal, por nivel de riesgo y por fecha de recibido.
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?channel=buzon'))
-        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.channel', 'buzon'));
+        ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.channel', 'buzon')->where('pqrs.data.0.channel_label', 'Buzón de sugerencias'));
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?type=reclamo&risk=vital'))
         ->assertInertia(fn (Assert $page) => $page->has('pqrs.data', 1)->where('pqrs.data.0.risk_level', 'vital'));
     $this->actingAs($admin)->get(portal($tenant, 'admin/pqrs?from=2026-11-30&to=2026-11-30'))
@@ -3135,7 +3146,7 @@ function fo127Cell(string $xml, string $ref): ?string
 
 test('the monthly report follows the FO-127 format', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-11-25 15:00:00'));
     [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('informe');
     $agente = $tenant->run(fn () => makeStaff('ana', sedes: [$neiva]));
 
@@ -3203,7 +3214,7 @@ test('the monthly report follows the FO-127 format', function () {
 
     // Registro consolidado: por sede (Neiva, Yopal) y por fecha de recibido.
     expect([fo127Cell($register, 'A8'), fo127Cell($register, 'B8'), fo127Cell($register, 'C8'), fo127Cell($register, 'P8'), fo127Cell($register, 'S8'), fo127Cell($register, 'V8'), fo127Cell($register, 'W8'), fo127Cell($register, 'X8'), fo127Cell($register, 'Y8')])
-        ->toBe(['1', 'NEIVA', 'María Arrieta', 'BUZÓN DE SUGERENCIAS', 'QUEJA', 'OPORTUNIDAD', 'CERRADO', '1', 'SI'])
+        ->toBe(['1', 'NEIVA', 'María Arrieta', 'BUZÓN DE SUGERENCIAS', 'QUEJA', 'N/A', 'CERRADO', '1', 'SI'])
         ->and(fo127Cell($register, 'T8'))->toBe('Se habló con la recepcionista y se capacitó al equipo en trato humanizado.')
         // 10/11/2026 como fecha de Excel.
         ->and(fo127Cell($register, 'Q8'))->toBe('46336')
@@ -3233,7 +3244,7 @@ test('the monthly report follows the FO-127 format', function () {
 function surveyAnswers(array $answers = [], array $overrides = []): array
 {
     return array_merge([
-        'eps' => 'Nueva EPS',
+        'eps' => 'NUEVA EPS',
         'program' => 'Hemodiálisis',
         'answers' => array_merge([
             'experience' => 5,
@@ -3248,7 +3259,7 @@ function surveyAnswers(array $answers = [], array $overrides = []): array
 }
 
 test('patients answer the satisfaction survey without signing in', function () {
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 09:30:00'));
+    $this->travelTo(Carbon::parse('2026-12-10 09:30:00'));
     [$tenant, $neiva, $yopal] = makeHealthCompany('encuesta');
 
     // El enlace de la sede deja la sede ya elegida.
@@ -3276,9 +3287,9 @@ test('patients answer the satisfaction survey without signing in', function () {
     // Sin acabar de responder, «gracias» vuelve a la encuesta.
     $this->get(portal($tenant, 'encuesta/gracias'))->assertRedirect(portal($tenant, 'encuesta'));
 
-    $saved = $tenant->run(fn () => \App\Models\SurveyResponse::sole());
+    $saved = $tenant->run(fn () => SurveyResponse::sole());
     expect($saved->sede_id)->toBe($neiva->id)
-        ->and($saved->eps)->toBe('Nueva EPS')
+        ->and($saved->eps)->toBe('NUEVA EPS')
         ->and($saved->experience)->toBe(5)
         ->and($saved->recommend)->toBe(10)
         ->and($saved->rights)->toBeTrue()
@@ -3302,7 +3313,7 @@ test('patients answer the satisfaction survey without signing in', function () {
     $this->post(portal($tenant, 'encuesta'), surveyAnswers([], ['sede_id' => $yopal->id, 'website' => 'spam']))
         ->assertSessionHasErrors('answers');
 
-    expect($tenant->run(fn () => \App\Models\SurveyResponse::count()))->toBe(2);
+    expect($tenant->run(fn () => SurveyResponse::count()))->toBe(2);
 });
 
 test('the company admin edits the survey questions and gets a link per sede', function () {
@@ -3310,7 +3321,7 @@ test('the company admin edits the survey questions and gets a link per sede', fu
     $tenant->run(fn () => $neiva->update(['code' => 'NV']));
     $agente = $tenant->run(fn () => makeStaff('ana', sedes: [$neiva]));
 
-    $this->actingAs($agente)->get(portal($tenant, 'admin/encuestas'))->assertForbidden();
+    $this->actingAs($agente)->get(portal($tenant, 'admin/encuestas'))->assertOk();
     $this->actingAs($agente)->get(portal($tenant, 'admin/encuestas/preguntas'))->assertForbidden();
 
     $this->actingAs($admin)->get(portal($tenant, 'admin/encuestas/preguntas'))
@@ -3366,7 +3377,7 @@ test('the company admin edits the survey questions and gets a link per sede', fu
     $this->post(portal($tenant, 'encuesta'), surveyAnswers(['pharmacy' => null, 'q_turno001' => 'Tarde'], ['sede_id' => $neiva->id]))
         ->assertSessionHasNoErrors();
 
-    $saved = $tenant->run(fn () => \App\Models\SurveyResponse::sole());
+    $saved = $tenant->run(fn () => SurveyResponse::sole());
     expect($saved->answers)->toBe(['q_turno001' => 'Tarde'])
         ->and($saved->humanization_program)->toBeNull()
         ->and($saved->pharmacy)->toBeNull()
@@ -3381,11 +3392,11 @@ test('the company admin edits the survey questions and gets a link per sede', fu
 });
 
 test('the survey dashboard shows satisfaction, nps and the sede ranking', function () {
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-10 12:00:00'));
+    $this->travelTo(Carbon::parse('2026-12-10 12:00:00'));
     [$tenant, $neiva, $yopal, $admin] = makeHealthCompany('tablero');
 
     $tenant->run(function () use ($neiva, $yopal) {
-        $make = fn (array $data, string $at = '2026-12-05 10:00') => \App\Models\SurveyResponse::forceCreate([
+        $make = fn (array $data, string $at = '2026-12-05 10:00') => SurveyResponse::forceCreate([
             'eps' => 'Nueva EPS', 'program' => 'Hemodiálisis', 'rights' => true, 'humanization' => 5, 'humanization_program' => 4,
             ...$data, 'created_at' => $at, 'updated_at' => $at,
         ]);
@@ -3470,7 +3481,7 @@ test('the super admin edits a company survey from the central panel', function (
 
 test('the monthly report filters by type, channel and anonymous', function () {
     Notification::fake();
-    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-25 15:00:00'));
+    $this->travelTo(Carbon::parse('2026-11-25 15:00:00'));
     [$tenant, $neiva, , $admin] = makeHealthCompany('filtros-informe');
 
     $queja = ['classification' => 'queja', 'complaint_area' => 'Recepción', 'complaint_reason' => 'Trato irrespetuoso y poco humanizado', 'quality_attribute' => 'Oportunidad'];
@@ -3562,7 +3573,7 @@ test('each company writes its receipt email and its quick reply templates', func
         'templates' => [$template],
     ])->assertSessionHasNoErrors();
 
-    expect(\App\Support\CompanyMessages::for($tenant->fresh())['templates'][0]['title'])->toBe('Contestación de felicitación');
+    expect(CompanyMessages::for($tenant->fresh())['templates'][0]['title'])->toBe('Contestación de felicitación');
 
     // El correo de recibido usa los textos de la empresa.
     $this->actingAs($admin)->post(portal($tenant, 'admin/pqrs'), internalSubmission([
@@ -3573,7 +3584,7 @@ test('each company writes its receipt email and its quick reply templates', func
     $mail = $fresh->run(function () use ($fresh) {
         $pqrs = Pqrs::sole();
 
-        return [$pqrs->radicado, (new PqrsReceivedNotification($pqrs, $fresh))->toMail(new \Illuminate\Notifications\AnonymousNotifiable)];
+        return [$pqrs->radicado, (new PqrsReceivedNotification($pqrs, $fresh))->toMail(new AnonymousNotifiable)];
     });
     [$radicado, $message] = $mail;
 
@@ -3608,4 +3619,3 @@ function actingAsCentralAdmin()
 
     return test()->actingAs($superAdmin)->withSession(['auth.password_confirmed_at' => time()]);
 }
-

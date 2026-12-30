@@ -14,6 +14,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { enterDelay, Reveal } from '@/components/portal/reveal';
 import { useT } from '@/i18n';
+import { isVitalRisk } from '@/lib/risk';
 import { cn } from '@/lib/utils';
 import type { PqrsTypeConfig, RiskLevelOption } from '@/types';
 
@@ -172,9 +173,16 @@ function RiskLevels({ levels }: { levels: RiskLevelOption[] }) {
             <p className="mt-2 text-zinc-600">
                 {t('salud.risk.intro')}
             </p>
-            <div className="mt-5 grid gap-4 md:grid-cols-3">
+            <div
+                className={cn(
+                    'mt-5 grid gap-4',
+                    levels.length > 3
+                        ? 'md:grid-cols-2 lg:grid-cols-4'
+                        : 'md:grid-cols-3',
+                )}
+            >
                 {levels.map((level, i) => {
-                    const vital = level.value === 'vital';
+                    const vital = isVitalRisk(level.value);
 
                     return (
                         <Reveal key={level.value} delay={i} className="h-full">

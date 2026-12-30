@@ -1,6 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import { ImageUp, Monitor, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import TenantThemeController from '@/actions/App/Http/Controllers/Central/TenantThemeController';
 import InputError from '@/components/input-error';
 import { PortalShell } from '@/components/portal/portal-shell';
@@ -25,6 +25,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { fitImage } from '@/lib/fit-image';
+import type { ImageLimits } from '@/lib/fit-image';
 import { cn } from '@/lib/utils';
 import type {
     PortalLayoutVariant,
@@ -38,6 +40,23 @@ export type FontOption = {
     label: string;
     family: string;
     bunny: string | null;
+};
+
+/** Topes del servidor (UpdateTenantThemeRequest) y tamaño al reducirlas. */
+const LOGO_LIMITS: ImageLimits = {
+    maxKb: 2048,
+    maxSide: 1200,
+    output: 'image/png',
+};
+const ICON_LIMITS: ImageLimits = {
+    maxKb: 1024,
+    maxSide: 512,
+    output: 'image/png',
+};
+const PHOTO_LIMITS: ImageLimits = {
+    maxKb: 4096,
+    maxSide: 2560,
+    output: 'image/jpeg',
 };
 
 const LAYOUTS: {
@@ -80,15 +99,30 @@ const TEXT_SIZES: { value: PortalTextSize; label: string; scale: number }[] = [
     { value: 'xlarge', label: 'Muy grande', scale: 125 },
 ];
 
-const SOCIAL_FIELDS: { key: SocialNetwork; label: string; placeholder: string }[] =
-    [
-        { key: 'facebook', label: 'Facebook', placeholder: 'https://facebook.com/…' },
-        { key: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/…' },
-        { key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@…' },
-        { key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@…' },
-        { key: 'linkedin', label: 'LinkedIn', placeholder: 'https://linkedin.com/company/…' },
-        { key: 'x', label: 'X (Twitter)', placeholder: 'https://x.com/…' },
-    ];
+const SOCIAL_FIELDS: {
+    key: SocialNetwork;
+    label: string;
+    placeholder: string;
+}[] = [
+    {
+        key: 'facebook',
+        label: 'Facebook',
+        placeholder: 'https://facebook.com/…',
+    },
+    {
+        key: 'instagram',
+        label: 'Instagram',
+        placeholder: 'https://instagram.com/…',
+    },
+    { key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@…' },
+    { key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@…' },
+    {
+        key: 'linkedin',
+        label: 'LinkedIn',
+        placeholder: 'https://linkedin.com/company/…',
+    },
+    { key: 'x', label: 'X (Twitter)', placeholder: 'https://x.com/…' },
+];
 
 export function ThemeEditor({
     tenantId,
@@ -107,6 +141,7 @@ export function ThemeEditor({
         accent_color: theme.accent_color,
         panel_color: theme.panel_color,
         panel_accent: theme.panel_accent,
+        panel_highlight: theme.panel_highlight || theme.panel_accent,
         font: theme.font,
         hero_title: theme.hero_title,
         hero_subtitle: theme.hero_subtitle ?? '',
@@ -265,8 +300,9 @@ export function ThemeEditor({
                             buttonLabel="Subir logo"
                             current={currentLogo}
                             accept="image/png,image/jpeg,image/webp"
-                            hint="Va en el encabezado del portal, en el panel y en los correos. PNG, JPG o WEBP, máximo 2 MB. Ideal: fondo transparente."
+                            hint="Va en el encabezado del portal, en el panel y en los correos. PNG, JPG o WEBP; si pesa más de 2 MB se reduce sola. Ideal: fondo transparente."
                             error={form.errors.logo}
+                            limits={LOGO_LIMITS}
                             onPick={(file) =>
                                 form.setData((d) => ({
                                     ...d,
@@ -288,8 +324,9 @@ export function ThemeEditor({
                             buttonLabel="Subir ícono"
                             current={currentIcon}
                             accept="image/png,image/jpeg,image/webp,image/x-icon,image/vnd.microsoft.icon"
-                            hint="Solo para la pestaña del navegador y el acceso directo en el celular. Cuadrado, mínimo 64 × 64 px; PNG, JPG, WEBP o ICO, máximo 1 MB. Si no subes uno, se usa el logo."
+                            hint="Solo para la pestaña del navegador y el acceso directo en el celular. Cuadrado, mínimo 64 × 64 px; PNG, JPG, WEBP o ICO; si pesa más de 1 MB se reduce sola. Si no subes uno, se usa el logo."
                             error={form.errors.icon}
+                            limits={ICON_LIMITS}
                             square
                             onPick={(file) =>
                                 form.setData((d) => ({
@@ -317,8 +354,9 @@ export function ThemeEditor({
                             buttonLabel="Subir imagen"
                             current={currentLogin}
                             accept="image/png,image/jpeg,image/webp"
-                            hint="Foto grande a la izquierda del login del panel de la empresa. Horizontal, ideal 1920 × 1080 px o más; PNG, JPG o WEBP, máximo 4 MB. Deja el motivo principal arriba a la izquierda: abajo va el nombre de la empresa. Si no subes una, se usa la de la plataforma."
+                            hint="Foto grande a la izquierda del login del panel de la empresa. Horizontal, ideal 1920 × 1080 px o más; PNG, JPG o WEBP; si pesa más de 4 MB se reduce sola. Deja el motivo principal arriba a la izquierda: abajo va el nombre de la empresa. Si no subes una, se usa la de la plataforma."
                             error={form.errors.login_image}
+                            limits={PHOTO_LIMITS}
                             onPick={(file) =>
                                 form.setData((d) => ({
                                     ...d,
@@ -345,8 +383,9 @@ export function ThemeEditor({
                             buttonLabel="Subir foto"
                             current={currentHero}
                             accept="image/png,image/jpeg,image/webp"
-                            hint="Foto grande a la derecha del título en el inicio del portal; se funde en blanco hacia el texto. Horizontal, ideal 1920 × 1000 px; JPG, PNG o WEBP, máximo 4 MB. Deja a las personas hacia la derecha de la foto. Sin foto, se muestran formas del color de la marca."
+                            hint="Foto grande a la derecha del título en el inicio del portal; se funde en blanco hacia el texto. Horizontal, ideal 1920 × 1000 px; JPG, PNG o WEBP; si pesa más de 4 MB se reduce sola. Deja a las personas hacia la derecha de la foto. Sin foto, se muestran formas del color de la marca."
                             error={form.errors.hero_image}
+                            limits={PHOTO_LIMITS}
                             onPick={(file) =>
                                 form.setData((d) => ({
                                     ...d,
@@ -433,8 +472,8 @@ export function ThemeEditor({
                             <p className="text-xs text-muted-foreground">
                                 Todo el texto del portal público crece en
                                 proporción (inicio, formulario, consulta y
-                                encuesta). La vista previa lo muestra en
-                                tamaño normal.
+                                encuesta). La vista previa lo muestra en tamaño
+                                normal.
                             </p>
                             <InputError message={form.errors.text_size} />
                         </div>
@@ -474,7 +513,7 @@ export function ThemeEditor({
                             gestiona sus PQRSF.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="grid gap-5 sm:grid-cols-[1fr_1fr_auto]">
+                    <CardContent className="grid gap-5 sm:grid-cols-2">
                         <ColorField
                             label="Menú lateral"
                             value={form.data.panel_color}
@@ -483,13 +522,21 @@ export function ThemeEditor({
                             presets={PANEL_PRESETS}
                         />
                         <ColorField
-                            label="Botones y resaltados"
+                            label="Botones y enlaces"
                             value={form.data.panel_accent}
                             onChange={(v) => form.setData('panel_accent', v)}
                             error={form.errors.panel_accent}
                             presets={PANEL_ACCENT_PRESETS}
                         />
+                        <ColorField
+                            label="Íconos y gráficas"
+                            value={form.data.panel_highlight}
+                            onChange={(v) => form.setData('panel_highlight', v)}
+                            error={form.errors.panel_highlight}
+                            presets={PANEL_ACCENT_PRESETS}
+                        />
                         <PanelThumb
+                            highlight={form.data.panel_highlight}
                             color={form.data.panel_color}
                             accent={form.data.panel_accent}
                         />
@@ -837,6 +884,7 @@ function ImagePicker({
     accept,
     hint,
     error,
+    limits,
     square = false,
     onPick,
     onRemove,
@@ -848,11 +896,30 @@ function ImagePicker({
     accept: string;
     hint: string;
     error?: string;
+    limits: ImageLimits;
     square?: boolean;
     onPick: (file: File | null) => void;
     onRemove: () => void;
     children?: React.ReactNode;
 }) {
+    const [preparing, setPreparing] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+
+    const pick = async (file: File) => {
+        setProblem(null);
+        setPreparing(true);
+
+        try {
+            onPick(await fitImage(file, limits));
+        } catch (e) {
+            setProblem(
+                e instanceof Error ? e.message : 'No se pudo usar la imagen.',
+            );
+        } finally {
+            setPreparing(false);
+        }
+    };
+
     return (
         <div className="grid gap-2">
             <Label>{label}</Label>
@@ -876,14 +943,20 @@ function ImagePicker({
                 <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" size="sm" asChild>
                         <label className="cursor-pointer">
-                            <ImageUp />
-                            {buttonLabel}
+                            {preparing ? <Spinner /> : <ImageUp />}
+                            {preparing ? 'Preparando…' : buttonLabel}
                             <input
                                 type="file"
                                 accept={accept}
                                 className="sr-only"
+                                disabled={preparing}
                                 onChange={(e) => {
-                                    onPick(e.target.files?.[0] ?? null);
+                                    const file = e.target.files?.[0];
+
+                                    if (file) {
+                                        void pick(file);
+                                    }
+
                                     // Permite volver a elegir el mismo archivo.
                                     e.target.value = '';
                                 }}
@@ -895,7 +968,10 @@ function ImagePicker({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            onClick={onRemove}
+                            onClick={() => {
+                                setProblem(null);
+                                onRemove();
+                            }}
                         >
                             <Trash2 />
                             Quitar
@@ -905,7 +981,7 @@ function ImagePicker({
                 {children}
             </div>
             <p className="text-xs text-muted-foreground">{hint}</p>
-            <InputError message={error} />
+            <InputError message={problem ?? error} />
         </div>
     );
 }

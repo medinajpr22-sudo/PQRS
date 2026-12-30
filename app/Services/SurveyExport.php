@@ -22,7 +22,9 @@ use OpenSpout\Writer\XLSX\Writer;
 
 /**
  * Respuestas de la encuesta en Excel, con los filtros del tablero.
- * Una fila por respuesta; escalas de 1 a 5 y NPS de 0 a 10 como números.
+ * Una fila por respuesta; escalas de 1 a 5 y NPS de 0 a 10 como números,
+ * salvo las preguntas con escala con textos, que salen con su texto
+ * («Casi siempre», «Probablemente sí»…).
  * Debe llamarse con la base de la empresa activa.
  */
 final class SurveyExport
@@ -53,9 +55,10 @@ final class SurveyExport
             ];
 
             foreach ($questions as $q) {
-                $suffix = match ($q['type']) {
-                    SurveyDefaults::RATING => ' (1 = muy mala, 5 = muy buena)',
-                    SurveyDefaults::NPS => ' (0 a 10)',
+                $suffix = match (true) {
+                    SurveyDefaults::scale($q) !== [] => '',
+                    $q['type'] === SurveyDefaults::RATING => ' (1 = muy mala, 5 = muy buena)',
+                    $q['type'] === SurveyDefaults::NPS => ' (0 a 10)',
                     default => '',
                 };
                 $columns[] = ['label' => $q['label'].$suffix, 'width' => $q['type'] === SurveyDefaults::TEXT ? 50 : 22];
@@ -115,16 +118,22 @@ final class SurveyExport
      */
     private function answer(array $q, SurveyResponse $response): Cell
     {
-        if ($q['key'] === 'pharmacy' && $response->pharmacy_na) {
-            return new StringCell('No aplica');
+        if ($q['builtin'] && $q['key'] === 'pharmacy' && $response->pharmacy_na) {
+            return new StringCell(SurveyDefaults::naLabel($q));
         }
 
         $value = $q['builtin'] ? $response->getAttribute($q['key']) : ($response->answers[$q['key']] ?? null);
+        $scale = SurveyDefaults::scale($q);
+        // Texto de la opción elegida (las respuestas viejas con otro valor salen como número).
+        $level = $scale !== [] && is_numeric($value)
+            ? collect($scale)->firstWhere('value', (int) $value)
+            : null;
 
         return match (true) {
             $value === null || $value === '' => new EmptyCell(null),
-            $value === SurveyForm::NOT_APPLICABLE => new StringCell('No aplica'),
+            $value === SurveyForm::NOT_APPLICABLE => new StringCell(SurveyDefaults::naLabel($q)),
             $q['type'] === SurveyDefaults::YES_NO => new StringCell(filter_var($value, FILTER_VALIDATE_BOOLEAN) ? 'Sí' : 'No'),
+            $level !== null => $this->text($level['label']),
             in_array($q['type'], [SurveyDefaults::RATING, SurveyDefaults::NPS], true) && is_numeric($value) => new NumericCell((int) $value, null),
             default => $this->text((string) $value),
         };

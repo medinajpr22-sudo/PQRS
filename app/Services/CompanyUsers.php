@@ -274,7 +274,9 @@ class CompanyUsers
             ->map(fn (Sede $s) => [
                 'id' => $s->id,
                 'name' => $s->name,
+                'city' => $s->city,
                 'code' => $s->code,
+                'country' => $s->country,
                 'is_active' => $s->is_active,
                 'agents_count' => (int) $s->getAttribute('agents_count'),
                 'open_pqrs_count' => (int) $s->getAttribute('open_pqrs_count'),
@@ -293,8 +295,12 @@ class CompanyUsers
 
         return array_filter([
             'name' => ['required', 'string', 'max:120', $sede ? $unique->ignore($sede->id) : $unique],
+            // Ciudad: el portal la pide antes que la sede.
+            'city' => ['nullable', 'string', 'max:80'],
             // Letras y números: va dentro del radicado (PQRS-33-2026-0019).
             'code' => ['nullable', 'string', 'max:10', 'regex:/^[A-Z0-9]+$/', $sede ? $uniqueCode->ignore($sede->id) : $uniqueCode],
+            // País: define los festivos con los que se cuentan los días hábiles.
+            'country' => ['sometimes', 'string', Rule::in(array_keys((array) config('pqrs.countries', [])))],
             'is_active' => $sede ? ['required', 'boolean'] : null,
         ]);
     }
@@ -304,7 +310,7 @@ class CompanyUsers
      */
     public static function sedeAttributes(): array
     {
-        return ['name' => 'nombre', 'code' => 'código', 'is_active' => 'estado'];
+        return ['name' => 'nombre', 'city' => 'ciudad', 'code' => 'código', 'country' => 'país', 'is_active' => 'estado'];
     }
 
     /**
@@ -338,8 +344,16 @@ class CompanyUsers
     {
         $attributes = ['name' => trim($data['name'])];
 
+        if (array_key_exists('city', $data)) {
+            $attributes['city'] = filled($data['city']) ? trim($data['city']) : null;
+        }
+
         if (array_key_exists('code', $data)) {
             $attributes['code'] = $data['code'];
+        }
+
+        if (array_key_exists('country', $data)) {
+            $attributes['country'] = $data['country'];
         }
 
         if (array_key_exists('is_active', $data)) {

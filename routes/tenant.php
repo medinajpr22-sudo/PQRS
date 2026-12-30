@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Tenant\Admin\AttachmentController;
 use App\Http\Controllers\Tenant\Admin\AuthController;
-use App\Http\Controllers\Tenant\Admin\BrandingController;
-use App\Http\Controllers\Tenant\Admin\CatalogController;
 use App\Http\Controllers\Tenant\Admin\DashboardController;
 use App\Http\Controllers\Tenant\Admin\HelpDeskController;
 use App\Http\Controllers\Tenant\Admin\PqrsActivityController;
@@ -122,36 +120,28 @@ Route::middleware([
                 Route::patch('pqrs/{pqrs}/asignacion', [PqrsController::class, 'assign'])->name('pqrs.assign');
                 Route::patch('pqrs/{pqrs}/sede', [PqrsController::class, 'changeSede'])->name('pqrs.sede');
                 Route::patch('pqrs/{pqrs}/tipo', [PqrsController::class, 'changeType'])->name('pqrs.type');
+                // Área, motivo y atributo de la calidad (quejas y reclamos).
+                Route::patch('pqrs/{pqrs}/tipificacion', [PqrsController::class, 'updateTypification'])->name('pqrs.typification');
                 Route::post('pqrs/{pqrs}/actividades', [PqrsActivityController::class, 'store'])->name('pqrs.activities.store');
                 Route::get('pqrs/{pqrs}/adjuntos/{attachment}', AttachmentController::class)
                     ->scopeBindings()
                     ->name('pqrs.attachments.show');
+                Route::get('pqrs/{pqrs}/adjuntos/{attachment}/ver', [AttachmentController::class, 'preview'])
+                    ->scopeBindings()
+                    ->name('pqrs.attachments.preview');
             });
 
-            // Los usuarios, las sedes y los correos y plantillas de la empresa
-            // los administra solo el super administrador, desde el panel
-            // central (Empresas → la empresa).
+            // Los usuarios, las sedes, los correos y plantillas, los catálogos,
+            // los plazos y los colores de la empresa los administra solo el
+            // super administrador, desde el panel central (Empresas → la empresa).
 
-            // Colores del portal y del panel (solo el administrador de empresa)
-            Route::middleware('can:manage-branding')->group(function () {
-                Route::get('colores', [BrandingController::class, 'edit'])->name('branding.edit');
-                Route::put('colores', [BrandingController::class, 'update'])->name('branding.update');
-            });
-
-            // Encuesta de satisfacción: tablero, preguntas y QR por sede
-            // (solo el administrador de empresa).
+            // Encuesta de satisfacción: el agente ve los resultados y el QR
+            // de sus sedes; las preguntas y el Excel, solo el administrador.
+            Route::get('encuestas', [SurveyDashboardController::class, 'index'])->name('surveys.index');
             Route::middleware('can:manage-surveys')->group(function () {
-                Route::get('encuestas', [SurveyDashboardController::class, 'index'])->name('surveys.index');
                 Route::get('encuestas/exportar', [SurveyDashboardController::class, 'export'])->name('surveys.export');
                 Route::get('encuestas/preguntas', [SurveySettingsController::class, 'edit'])->name('surveys.edit');
                 Route::put('encuestas/preguntas', [SurveySettingsController::class, 'update'])->name('surveys.update');
-            });
-
-            // Catálogos (programas, áreas, motivos, EPS…) y plazos de respuesta
-            // (solo el administrador de empresa).
-            Route::middleware('can:manage-catalogs')->group(function () {
-                Route::get('catalogos', [CatalogController::class, 'edit'])->name('catalogs.edit');
-                Route::put('catalogos', [CatalogController::class, 'update'])->name('catalogs.update');
             });
         });
     });

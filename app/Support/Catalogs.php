@@ -5,8 +5,8 @@ namespace App\Support;
 /**
  * Listas que usa la gestión de PQRSF de cada empresa (form_schema.catalogs).
  *
- * Cada empresa las edita (panel central → Formulario, o su propio panel →
- * Catálogos). Las de salud vienen como plantilla para cargarlas con un clic.
+ * Las edita el super administrador (panel central → la empresa →
+ * Formulario). Las de salud vienen como plantilla para cargarlas con un clic.
  * Los programas de atención son form_schema.services (ya existían).
  */
 class Catalogs
@@ -72,7 +72,14 @@ class Catalogs
     }
 
     /**
-     * Plantilla para IPS (formato FO-127 de gestión de PQRS-F).
+     * Plantilla para IPS renales: la configuración maestra PQRS-F (hojas
+     * AREAS_QUEJA, MOTIVOS_QUEJA, MOTIVOS_RECLAMO, ATRIBUTOS_CALIDAD y EPS),
+     * con los textos oficiales del formulario.
+     *
+     * Los motivos de reclamo se agrupan por su atributo de calidad: al elegir
+     * el motivo, el atributo se llena solo (ver
+     * PqrsRegistrationRules::qualityAttributeFor). Los atributos aplican solo
+     * a los reclamos.
      *
      * @return array<string, mixed>
      */
@@ -82,6 +89,7 @@ class Catalogs
             'complaint_areas' => [
                 'Recepción', 'Gerencia', 'Enfermería', 'Grupo de apoyo', 'Médicos',
                 'Mantenimiento', 'Servicios generales', 'Orientadores', 'Farmacia',
+                'Otros administrativos',
             ],
             'complaint_reasons' => [
                 'Trato irrespetuoso y poco humanizado',
@@ -90,55 +98,146 @@ class Catalogs
                 'Demora o falta de respuesta oportuna por parte del funcionario',
             ],
             'claim_reasons' => [
-                ['group' => 'Acceso / Citas', 'items' => [
+                ['group' => 'Accesibilidad', 'items' => [
                     'Dificultad para acceder a procedimientos',
                     'Dificultad de contacto para obtener cita',
-                    'Dificultad para trasladarse a reclamar medicamentos',
-                    'Dificultad para acceder a bioimpedanciómetro',
+                    'Dificultad para trasladarse a reclamar los medicamentos',
+                    'Dificultad para acceder a Bioimpedanciómetro',
                 ]],
-                ['group' => 'Demoras', 'items' => [
+                ['group' => 'Oportunidad', 'items' => [
                     'Demora en procedimiento',
                     'Demora en asignación de cita',
                     'Demora por disponibilidad de máquina',
-                    'Demora en ventanilla para dispensación de medicamentos',
+                    'Demora en ventanilla para la dispensación de medicamentos',
                     'Demora en la atención',
                 ]],
-                ['group' => 'Infraestructura / Riesgo locativo', 'items' => [
-                    'Baños sucios', 'Áreas sucias', 'Filtraciones', 'Humedad', 'Baños en mal estado',
-                    'Fallas en aire acondicionado', 'Sillas deterioradas', 'Falla del fluido eléctrico',
-                ]],
-                ['group' => 'Seguridad / Biomédica / Insumos', 'items' => [
+                ['group' => 'Seguridad', 'items' => [
+                    'Riesgo locativo baños sucios',
+                    'Riesgo locativo áreas sucias',
+                    'Riesgo locativo filtraciones',
+                    'Riesgo locativo humedad',
+                    'Riesgo locativo baños en mal estado',
+                    'Fallas en el aire acondicionado',
+                    'Sillas deterioradas',
                     'Incidente y/o evento adverso durante la atención',
                     'Incumplimiento de protocolos de seguridad',
-                    'Inadecuado almacenamiento o disposición de residuos',
-                    'Falta de elementos de protección personal (EPP)',
+                    'Inadecuado almacenamiento, transporte o disposición de residuos',
+                    'Falta de elementos de protección personal',
                     'Fallas en máquinas de hemodiálisis',
                     'Fallas en otros equipos biomédicos',
+                ]],
+                ['group' => 'Continuidad', 'items' => [
                     'Rotación del personal asistencial',
+                    'Falla del fluido eléctrico',
                     'Entrega incompleta de insumos o medicamentos',
-                    'Medicamento no disponible para dispensación',
+                    'Medicamento no disponible para su dispensación',
                 ]],
             ],
-            'quality_attributes' => ['Accesibilidad', 'Oportunidad', 'Seguridad', 'Pertinencia', 'Continuidad'],
-            // Lista de partida: revísala contra el listado vigente de la Supersalud.
-            'eps' => [
-                'Aliansalud', 'Anas Wayuu', 'Asmet Salud', 'Cajacopi Atlántico', 'Capital Salud',
-                'Capresoca', 'Comfachocó', 'Comfaoriente', 'Comfenalco Valle', 'Compensar',
-                'Coosalud', 'Dusakawi', 'EPS Familiar de Colombia', 'Emssanar', 'Famisanar',
-                'Mallamas', 'Mutual Ser', 'Nueva EPS', 'Pijaos Salud', 'Salud Bolívar',
-                'Salud Total', 'Sanitas', 'Savia Salud', 'SOS (Servicio Occidental de Salud)', 'Sura',
-                'Régimen especial o de excepción', 'Particular', 'No refiere',
-            ],
+            'quality_attributes' => ['Accesibilidad', 'Oportunidad', 'Seguridad', 'Continuidad'],
+            'eps' => self::healthInsurers(),
         ];
     }
 
     /**
-     * Programas de atención sugeridos para IPS renales (form_schema.services).
+     * EPS y aseguradores de Colombia (listado de aseguradores), las ARS de
+     * República Dominicana (sede Santo Domingo) y «No refiere».
+     *
+     * @return list<string>
+     */
+    public static function healthInsurers(): array
+    {
+        return [
+            // Colombia
+            'AIC',
+            'ALIANSALUD E.P.S',
+            'ALLIANZ SEGURO DE VIDA S.A',
+            'ANAS WAYUU EPS INDÍGENA',
+            'ASMET SALUD',
+            'CAJA DE COMPENSACIÓN FAMILIAR DEL ORIENTE COLOMBIANO - COMFAORIENTE',
+            'CAJA DE PREVISION SOCIAL DE LA UNIVERSIDAD INDUSTRIAL DE SANTANDER',
+            'CAJACOPI',
+            'CAPITAL SALUD EPS S.A.S',
+            'CAPRESOCA',
+            'CLINICA PANAMERICANA',
+            'COLMEDICA MEDICINA PREPAGADA',
+            'COLPATRIA MEDICINA PREPAGADA',
+            'COLSANITAS MEDICINA PREPAGADA',
+            'COMFACHOCÓ',
+            'COMFENALCO',
+            'COMFENALCO VALLE E.P.S',
+            'COMPAÑÍA DE SEGUROS BOLIVAR',
+            'COMPAÑÍA SURAMERICANA DE SEGUROS DE VIDA',
+            'COMPENSAR',
+            'COOSALUD',
+            'COSMITET',
+            'DAVITA',
+            'DAVITA S.A.S. - EJERCITO',
+            'DAVITA S.A.S. - POLICIA',
+            'DUSAKAWI',
+            'ECOPETROL S.A',
+            'EMCOSALUD',
+            'EMPRESAS PÚBLICAS DE MEDELLÍN - DEPARTAMENTO MÉDICO, ANTIOQUIA, MEDELLÍN',
+            'EMSSANAR',
+            'EPS SURA Y MEDICINA PREPAGADA',
+            'FAMISANAR',
+            'FIDUPREVISORA',
+            'FUERZAS ARMADAS',
+            'HOSPITAL MILITAR CENTRAL - ARMADA',
+            'HOSPITAL MILITAR CENTRAL - EJÉRCITO',
+            'HOSPITAL MILITAR CENTRAL - HOMIC',
+            'MALLAMAS',
+            'MEDPLUS MEDICINA PREPAGADA S.A',
+            'MUTUAL SER',
+            'NUEVA EPS',
+            'PARTICULARES',
+            'PIJAOS SALUD',
+            'PROMOTORA CLINICA ZONA FRANCA DE URABA',
+            'SALUD TOTAL',
+            'SANIDAD MILITAR - EJERCITO',
+            'SANITAS',
+            'SAVIA SALUD',
+            'SERVICIO OCCIDENTAL DE SALUD SOS EPS',
+            'SUMIMEDICAL',
+            'UDEA',
+            'UNISALUD',
+            'UNIVERSIDAD DE ANTIOQUIA',
+            'UNIVERSIDAD DEL CAUCA',
+            'UNIVERSIDAD DEL VALLE',
+            // República Dominicana (ARS)
+            'SENASA CONTRIBUTIVO',
+            'SENASA JUBILADOS Y PENSIONADOS',
+            'SENASA SUBSIDIADO',
+            'ARS HUMANO',
+            'ARS RENACER',
+            'ARS FUTURO',
+            'ARS APS',
+            'ARS MAPFRE SALUD',
+            'ARS MONUMENTAL',
+            'ARS GMA',
+            'ARS ASEMAP',
+            'ARS UNIVERSAL',
+            'ARS YUNEN',
+            'ARS UASD',
+            'ARS RESERVAS',
+            'ARS PRIMERA DE HUMANO',
+            'NO REFIERE',
+        ];
+    }
+
+    /**
+     * Programas de atención de las IPS renales (form_schema.services), como
+     * en la encuesta de satisfacción.
      *
      * @return list<string>
      */
     public static function healthPrograms(): array
     {
-        return ['Hemodiálisis', 'Diálisis peritoneal', 'Nefroprevención', 'Consulta externa'];
+        return [
+            'Hemodiálisis',
+            'Diálisis peritoneal',
+            'Consulta externa nefrología adultos',
+            'Consulta externa nefrología pediátrica',
+            'Consulta externa nefroprevención',
+        ];
     }
 }

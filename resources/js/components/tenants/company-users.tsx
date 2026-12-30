@@ -49,6 +49,8 @@ export type CompanyDirectory = {
     users: StaffUser[];
     sedes: SedeRow[];
     sedeOptions: SedeOption[];
+    /** Países de las sedes (Colombia, República Dominicana…). */
+    countries?: { value: string; label: string }[];
 };
 
 /**
@@ -93,7 +95,11 @@ export function CompanyUsers({
                 loginMethods={loginMethods}
                 microsoftLogin={microsoftLogin}
             />
-            <SedesCard tenantId={tenantId} sedes={directory.sedes} />
+            <SedesCard
+                tenantId={tenantId}
+                sedes={directory.sedes}
+                countries={directory.countries ?? []}
+            />
         </div>
     );
 }
@@ -406,8 +412,18 @@ function UsersCard({
     );
 }
 
-function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) {
+function SedesCard({
+    tenantId,
+    sedes,
+    countries,
+}: {
+    tenantId: string;
+    sedes: SedeRow[];
+    countries: { value: string; label: string }[];
+}) {
     const [editing, setEditing] = useState<SedeRow | null>(null);
+    const countryLabel = (code: string) =>
+        countries.find((c) => c.value === code)?.label ?? code;
 
     return (
         <Card className="h-fit gap-0 py-0">
@@ -455,7 +471,16 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                 {processing ? <Spinner /> : <Plus />}
                             </Button>
                         </div>
+                        <Input
+                            name="city"
+                            maxLength={80}
+                            placeholder="Ciudad"
+                            aria-label="Ciudad de la sede"
+                            className="mt-2"
+                            autoComplete="off"
+                        />
                         <InputError message={errors.name} className="mt-2" />
+                        <InputError message={errors.city} className="mt-2" />
                         <InputError message={errors.code} className="mt-2" />
                     </>
                 )}
@@ -491,9 +516,14 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                         (inactiva)
                                     </span>
                                 )}
+                                {s.country && s.country !== 'CO' && (
+                                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                                        · {countryLabel(s.country)}
+                                    </span>
+                                )}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                                {s.agents_count}{' '}
+                                {s.city ?? 'Sin ciudad'} · {s.agents_count}{' '}
                                 {s.agents_count === 1 ? 'agente' : 'agentes'} ·{' '}
                                 {s.open_pqrs_count} abiertas de{' '}
                                 {s.total_pqrs_count}
@@ -548,11 +578,60 @@ function SedesCard({ tenantId, sedes }: { tenantId: string; sedes: SedeRow[] }) 
                                             />
                                             <InputError message={errors.name} />
                                         </div>
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="sede-city">
+                                                Ciudad
+                                            </Label>
+                                            <Input
+                                                id="sede-city"
+                                                name="city"
+                                                maxLength={80}
+                                                defaultValue={
+                                                    editing.city ?? ''
+                                                }
+                                            />
+                                            <p className="text-xs text-muted-foreground">
+                                                En el portal se elige primero
+                                                la ciudad y luego la sede.
+                                            </p>
+                                            <InputError message={errors.city} />
+                                        </div>
                                         <SedeCodeField
                                             id="sede-code"
                                             defaultValue={editing.code}
                                             error={errors.code}
                                         />
+                                        {countries.length > 1 && (
+                                            <div className="grid gap-2">
+                                                <Label htmlFor="sede-country">
+                                                    País
+                                                </Label>
+                                                <NativeSelect
+                                                    id="sede-country"
+                                                    name="country"
+                                                    defaultValue={
+                                                        editing.country ?? 'CO'
+                                                    }
+                                                >
+                                                    {countries.map((c) => (
+                                                        <option
+                                                            key={c.value}
+                                                            value={c.value}
+                                                        >
+                                                            {c.label}
+                                                        </option>
+                                                    ))}
+                                                </NativeSelect>
+                                                <p className="text-xs text-muted-foreground">
+                                                    Los días hábiles de sus
+                                                    PQRSF se cuentan sin los
+                                                    festivos de este país.
+                                                </p>
+                                                <InputError
+                                                    message={errors.country}
+                                                />
+                                            </div>
+                                        )}
                                         <div className="grid gap-2">
                                             <Label htmlFor="sede-active">
                                                 Estado

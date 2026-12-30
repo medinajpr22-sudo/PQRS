@@ -70,6 +70,11 @@ return [
             'title' => 'Imminent risk',
             'description' => 'Involves an imminent risk to the person\'s life or safety: a life-threatening condition, or one that could quickly worsen without the required care in the short term.',
         ],
+        'vital_menor' => [
+            'label' => 'Life-threatening (minor)',
+            'title' => 'Imminent risk to a minor',
+            'description' => 'Imminent risk to the life or safety of a child or teenager (under 18). It is handled before any other request.',
+        ],
     ],
 
     'documents' => [

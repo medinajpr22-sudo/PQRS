@@ -10,10 +10,10 @@ use App\Models\Pqrs;
 use App\Models\PqrsActivity;
 use App\Models\Sede;
 use App\Models\User;
+use App\Support\Sla;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
-use App\Support\Sla;
 use Illuminate\Support\Str;
 
 /**
@@ -38,6 +38,8 @@ class PqrsReport
         'reclamo:simple' => 'RECLAMO SIMPLE',
         'reclamo:priorizado' => 'RECLAMO PRIORIZADO',
         'reclamo:vital' => 'RECLAMO RIESGO VITAL',
+        // El formato no separa el de un menor de edad: cuenta como riesgo vital.
+        'reclamo:vital_menor' => 'RECLAMO RIESGO VITAL',
         'sugerencia' => 'SUGERENCIA',
         'felicitacion' => 'FELICITACIÓN',
     ];
@@ -220,7 +222,8 @@ class PqrsReport
             'S' => $this->classification($p),
             'T' => $response?->body,
             'U' => $answeredAt !== null ? CarbonImmutable::instance($answeredAt) : null,
-            'V' => filled($p->quality_attribute) ? Str::upper($p->quality_attribute) : 'N/A',
+            // El atributo de la calidad solo aplica a los reclamos.
+            'V' => $p->type === PqrsType::Reclamo->value && filled($p->quality_attribute) ? Str::upper($p->quality_attribute) : 'N/A',
             'W' => $closed ? 'CERRADO' : 'ABIERTO',
             'X' => $closed ? self::responseDays($p) : null,
             'Y' => $this->compliance($p),
@@ -296,8 +299,11 @@ class PqrsReport
             ? self::sedeLabel(Sede::find($this->sedeId)?->name)
             : ($rows[0]['B'] ?? ($sedeNames[0] ?? 'SIN SEDE'));
 
-        $classifications = [...array_values(self::FO127_CLASSIFICATIONS), self::OTHER_CLASSIFICATIONS['tutela']];
-        $days = array_map(fn (string $key) => $this->slaDays($schema, $key), [...array_keys(self::FO127_CLASSIFICATIONS), 'tutela']);
+        // Una fila por clasificación del formato (el riesgo vital de un menor
+        // comparte la de «RECLAMO RIESGO VITAL», con el plazo del adulto).
+        $listed = array_diff_key(self::FO127_CLASSIFICATIONS, ['reclamo:vital_menor' => true]);
+        $classifications = [...array_values($listed), self::OTHER_CLASSIFICATIONS['tutela']];
+        $days = array_map(fn (string $key) => $this->slaDays($schema, $key), [...array_keys($listed), 'tutela']);
 
         Fo127Workbook::write(
             self::template(),

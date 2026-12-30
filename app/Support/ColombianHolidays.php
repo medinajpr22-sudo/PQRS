@@ -6,13 +6,15 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
 /**
- * Festivos de Colombia calculados para cualquier año (18 por año).
+ * Festivos de Colombia calculados para cualquier año (18 por año; 19 desde
+ * 2026, cuando se suma el de Chiquinquirá).
  *
  * - Fijos: 1 ene, 1 may, 20 jul, 7 ago, 8 dic, 25 dic.
  * - Ley Emiliani (Ley 51 de 1983), se pasan al lunes siguiente:
  *   6 ene, 19 mar, 29 jun, 15 ago, 12 oct, 1 nov, 11 nov.
  * - Según la Pascua: Jueves y Viernes Santo, y (ya trasladados a lunes)
  *   Ascensión, Corpus Christi y Sagrado Corazón.
+ * - Desde 2026: Nuestra Señora del Rosario de Chiquinquirá (9 jul, al lunes).
  */
 class ColombianHolidays
 {
@@ -62,6 +64,13 @@ class ColombianHolidays
             $easter->addDays(64), // Corpus Christi
             $easter->addDays(71), // Sagrado Corazón
         ];
+
+        // Día de Nuestra Señora del Rosario de Chiquinquirá (9 de julio, se
+        // traslada al lunes): festivo nacional desde 2026, como en la lista
+        // de festivos de la configuración maestra PQRS-F.
+        if ($year >= 2026) {
+            $holidays[] = self::nextMonday($date(7, 9));
+        }
 
         $dates = array_values(array_unique(array_map(
             fn (CarbonImmutable $d) => $d->toDateString(),

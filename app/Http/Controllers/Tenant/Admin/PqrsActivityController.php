@@ -24,15 +24,19 @@ class PqrsActivityController extends Controller
      */
     public function store(Request $request, Pqrs $pqrs, PqrsService $service): RedirectResponse
     {
+        $receivedAt = ($pqrs->received_at ?? $pqrs->created_at)->copy()->startOfMinute();
+        // Las que llegaron por buzón, correo o escrito (o sin correo) exigen
+        // la fecha real en que se le respondió al usuario.
+        $needsDate = $request->input('type') === PqrsActivity::TYPE_RESPONSE && $pqrs->asksResponseDate();
+
         $data = $request->validate([
             'type' => ['required', Rule::in([PqrsActivity::TYPE_NOTE, PqrsActivity::TYPE_RESPONSE])],
             'body' => ['required', 'string', 'min:5', 'max:10000'],
-            // Fecha real en que se le respondió al usuario, si fue por fuera
-            // de la plataforma (buzón, escrito, llamada). Vacía = ahora.
-            'responded_at' => ['nullable', 'date', 'before_or_equal:now', 'after_or_equal:'.($pqrs->received_at ?? $pqrs->created_at)->toDateTimeString()],
+            'responded_at' => [$needsDate ? 'required' : 'nullable', 'date', 'before_or_equal:now', 'after_or_equal:'.$receivedAt->toDateTimeString()],
             ...UploadLimits::rules('attachments', self::MAX_FILES),
         ], [
             ...UploadLimits::messages('attachments', self::MAX_FILES),
+            'responded_at.required' => 'Indica la fecha y hora en que se le respondió al usuario.',
             'responded_at.before_or_equal' => 'La fecha de respuesta no puede ser futura.',
             'responded_at.after_or_equal' => 'La fecha de respuesta no puede ser anterior a la de recibido.',
         ], ['body' => 'mensaje', 'attachments.*' => 'archivo adjunto', 'responded_at' => 'fecha de respuesta']);
@@ -57,9 +61,12 @@ class PqrsActivityController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => $data['type'] === PqrsActivity::TYPE_RESPONSE
-                ? 'Respuesta registrada. El correo al ciudadano sale en unos minutos.'
-                : 'Nota interna registrada.',
+            'message' => match (true) {
+                $data['type'] !== PqrsActivity::TYPE_RESPONSE => 'Nota interna registrada.',
+                $pqrs->requester_email !== null => 'Respuesta registrada. El correo al ciudadano sale en unos minutos.',
+                $pqrs->tracking_code !== null => 'Respuesta registrada. No dejó correo: puede verla en la consulta pública con su código.',
+                default => 'Respuesta registrada. No dejó correo: no se le envió nada, entrégale la respuesta por otro medio.',
+            },
         ]);
 
         return back();

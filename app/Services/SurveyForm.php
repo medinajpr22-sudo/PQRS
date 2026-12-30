@@ -26,7 +26,7 @@ class SurveyForm
 
     /**
      * @param  array<string, mixed>  $survey  Encuesta resuelta (Tenant::resolvedSurvey)
-     * @param  list<array{value: int, label: string, slug: string}>  $sedes
+     * @param  list<array{value: int, label: string, city: string|null, slug: string}>  $sedes
      * @param  list<string>  $eps
      * @param  list<string>  $programs
      */
@@ -53,12 +53,12 @@ class SurveyForm
      * Sedes activas con el valor que usa el enlace (?sede=…): su código o,
      * si no tiene, su nombre en minúsculas y sin tildes.
      *
-     * @return Collection<int, array{value: int, label: string, slug: string}>
+     * @return Collection<int, array{value: int, label: string, city: string|null, slug: string}>
      */
     public static function sedeOptions(): Collection
     {
-        return Sede::active()->orderBy('name')->get(['id', 'name', 'code'])
-            ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name, 'slug' => self::sedeSlug($s)])
+        return Sede::active()->orderBy('name')->get(['id', 'name', 'city', 'code'])
+            ->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name, 'city' => $s->city, 'slug' => self::sedeSlug($s)])
             ->values();
     }
 
@@ -126,9 +126,13 @@ class SurveyForm
                 'help' => $q['help'],
                 'required' => $q['required'],
                 'options' => $q['options'],
+                // Escala con textos (vacía = caritas o 0 a 10).
+                'scale' => SurveyDefaults::scale($q),
                 'allow_na' => $q['allow_na'],
+                // Vacío: el portal muestra «No aplica» en su idioma.
+                'na_label' => $q['na_label'] ?? '',
             ], $this->questions()),
-            'sedes' => array_map(fn (array $s) => ['value' => $s['value'], 'label' => $s['label']], $this->sedes),
+            'sedes' => array_map(fn (array $s) => ['value' => $s['value'], 'label' => $s['label'], 'city' => $s['city']], $this->sedes),
             'eps' => $this->eps,
             'programs' => $this->programs,
         ];
@@ -156,10 +160,7 @@ class SurveyForm
             $presence = $q['required'] ? 'required' : 'nullable';
 
             $rules["answers.{$q['key']}"] = match ($q['type']) {
-                SurveyDefaults::RATING => $q['allow_na']
-                    ? [$presence, Rule::in([self::NOT_APPLICABLE, 1, 2, 3, 4, 5, '1', '2', '3', '4', '5'])]
-                    : [$presence, 'integer', 'between:1,5'],
-                SurveyDefaults::NPS => [$presence, 'integer', 'between:0,10'],
+                SurveyDefaults::RATING, SurveyDefaults::NPS => $this->scaleRule($q, $presence),
                 SurveyDefaults::YES_NO => [$presence, 'boolean'],
                 SurveyDefaults::CHOICE => [$presence, 'string', Rule::in($q['options'])],
                 default => [$presence, 'string', 'max:'.self::MAX_TEXT],
@@ -167,6 +168,29 @@ class SurveyForm
         }
 
         return $rules;
+    }
+
+    /**
+     * Escalas (1 a 5) y recomendación (0 a 10): los valores de su escala con
+     * textos, si la tiene, y «No aplica» si la pregunta lo admite.
+     *
+     * @param  array<string, mixed>  $q
+     * @return list<mixed>
+     */
+    private function scaleRule(array $q, string $presence): array
+    {
+        $scale = SurveyDefaults::scale($q);
+        $values = $scale !== []
+            ? array_column($scale, 'value')
+            : ($q['type'] === SurveyDefaults::NPS ? range(0, 10) : range(1, 5));
+
+        if (! $q['allow_na'] && $scale === []) {
+            return $q['type'] === SurveyDefaults::NPS
+                ? [$presence, 'integer', 'between:0,10']
+                : [$presence, 'integer', 'between:1,5'];
+        }
+
+        return [$presence, Rule::in([...($q['allow_na'] ? [self::NOT_APPLICABLE] : []), ...$values])];
     }
 
     /**
@@ -224,15 +248,20 @@ class SurveyForm
                 continue;
             }
 
-            if ($q['builtin'] && $q['key'] === 'pharmacy' && $value === self::NOT_APPLICABLE) {
-                $record['pharmacy_na'] = true;
+            if ($value === self::NOT_APPLICABLE && SurveyDefaults::isScale($q['type'])) {
+                if (! $q['builtin']) {
+                    $custom[$q['key']] = self::NOT_APPLICABLE;
+                } elseif ($q['key'] === 'pharmacy') {
+                    $record['pharmacy_na'] = true;
+                }
 
+                // Las base guardan números: «No aplica» o «No responde» queda
+                // sin valor y no cuenta en los promedios.
                 continue;
             }
 
             $value = match ($q['type']) {
-                SurveyDefaults::RATING => $value === self::NOT_APPLICABLE ? self::NOT_APPLICABLE : (int) $value,
-                SurveyDefaults::NPS => (int) $value,
+                SurveyDefaults::RATING, SurveyDefaults::NPS => (int) $value,
                 SurveyDefaults::YES_NO => filter_var($value, FILTER_VALIDATE_BOOLEAN),
                 SurveyDefaults::TEXT => $this->clean($value, self::MAX_TEXT),
                 default => (string) $value,

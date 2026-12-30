@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Tenant\Admin;
 
-use App\Http\Controllers\Controller;
 use App\Http\Controllers\Auth\MicrosoftLoginController;
+use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\MicrosoftLogin;
 use Illuminate\Http\RedirectResponse;

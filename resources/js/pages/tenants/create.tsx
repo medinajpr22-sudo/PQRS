@@ -5,6 +5,7 @@ import TenantController from '@/actions/App/Http/Controllers/Central/TenantContr
 import InputError from '@/components/input-error';
 import { PageHeader } from '@/components/pqrs/page-header';
 import PasswordInput from '@/components/password-input';
+import { PlanField } from '@/components/tenants/plan-field';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -22,6 +23,7 @@ import tenants from '@/routes/tenants';
 
 type Props = {
     plans: string[];
+    planColors?: Record<string, string[]>;
     baseDomain: string;
     /** Idiomas del portal público. */
     locales?: { value: string; label: string }[];
@@ -58,6 +60,7 @@ function prefixFrom(value: string): string {
 
 export default function CreateTenant({
     plans,
+    planColors,
     baseDomain,
     locales = [],
 }: Props) {
@@ -77,6 +80,7 @@ export default function CreateTenant({
 
             <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
+                    icon={Building2}
                     title="Nueva empresa"
                     description="Se creará su base de datos, su portal PQRSF y un usuario administrador."
                 />
@@ -91,7 +95,7 @@ export default function CreateTenant({
                                         Datos de la empresa
                                     </CardTitle>
                                 </CardHeader>
-                                <CardContent className="grid gap-5 sm:grid-cols-2">
+                                <CardContent className="grid items-start gap-5 sm:grid-cols-2">
                                     <div className="grid gap-2 sm:col-span-2">
                                         <Label htmlFor="name">
                                             Razón social
@@ -144,26 +148,13 @@ export default function CreateTenant({
                                         />
                                         <InputError message={errors.nit} />
                                     </div>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor="plan">Plan</Label>
-                                        <NativeSelect
-                                            id="plan"
-                                            name="plan"
-                                            defaultValue={plans[0]}
-                                        >
-                                            {plans.map((p) => (
-                                                <option
-                                                    key={p}
-                                                    value={p}
-                                                    className="capitalize"
-                                                >
-                                                    {p.charAt(0).toUpperCase() +
-                                                        p.slice(1)}
-                                                </option>
-                                            ))}
-                                        </NativeSelect>
-                                        <InputError message={errors.plan} />
-                                    </div>
+                                    <PlanField
+                                        plans={plans}
+                                        planColors={planColors}
+                                        defaultValue={plans[0]}
+                                        isNew
+                                        error={errors.plan}
+                                    />
                                     {locales.length > 0 && (
                                         <div className="grid gap-2">
                                             <Label htmlFor="locale">
@@ -219,7 +210,7 @@ export default function CreateTenant({
                                         se puede cambiar.
                                     </CardDescription>
                                 </CardHeader>
-                                <CardContent className="grid gap-5 sm:grid-cols-2">
+                                <CardContent className="grid items-start gap-5 sm:grid-cols-2">
                                     <div className="grid gap-2">
                                         <Label htmlFor="subdomain">
                                             Subdominio

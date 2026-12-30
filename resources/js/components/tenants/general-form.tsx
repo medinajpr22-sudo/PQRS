@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import TenantController from '@/actions/App/Http/Controllers/Central/TenantController';
 import InputError from '@/components/input-error';
+import { PlanField } from '@/components/tenants/plan-field';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -20,10 +21,12 @@ import type { TenantSummary } from '@/types';
 export function GeneralForm({
     tenant,
     plans,
+    planColors,
     locales = [],
 }: {
     tenant: TenantSummary;
     plans: string[];
+    planColors?: Record<string, string[]>;
     /** Idiomas del portal público. */
     locales?: { value: string; label: string }[];
 }) {
@@ -45,7 +48,7 @@ export function GeneralForm({
                                 <span className="font-mono">{tenant.id}</span>
                             </CardDescription>
                         </CardHeader>
-                        <CardContent className="grid gap-5 sm:grid-cols-2">
+                        <CardContent className="grid items-start gap-5 sm:grid-cols-2">
                             <div className="grid gap-2 sm:col-span-2">
                                 <Label htmlFor="name">Razón social</Label>
                                 <Input
@@ -65,22 +68,12 @@ export function GeneralForm({
                                 />
                                 <InputError message={errors.nit} />
                             </div>
-                            <div className="grid gap-2">
-                                <Label htmlFor="plan">Plan</Label>
-                                <NativeSelect
-                                    id="plan"
-                                    name="plan"
-                                    defaultValue={tenant.plan}
-                                >
-                                    {plans.map((p) => (
-                                        <option key={p} value={p}>
-                                            {p.charAt(0).toUpperCase() +
-                                                p.slice(1)}
-                                        </option>
-                                    ))}
-                                </NativeSelect>
-                                <InputError message={errors.plan} />
-                            </div>
+                            <PlanField
+                                plans={plans}
+                                planColors={planColors}
+                                defaultValue={tenant.plan}
+                                error={errors.plan}
+                            />
                             {locales.length > 0 && (
                                 <div className="grid gap-2">
                                     <Label htmlFor="locale">

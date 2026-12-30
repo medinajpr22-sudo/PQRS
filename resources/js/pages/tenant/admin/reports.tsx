@@ -95,6 +95,7 @@ export default function Reports({
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
+                    icon={FileSpreadsheet}
                     title="Informe mensual"
                     description="Informe consolidado de gestión PQRS-F (FO-127): todas las PQRSF recibidas en el mes, del portal y de los demás canales."
                     actions={

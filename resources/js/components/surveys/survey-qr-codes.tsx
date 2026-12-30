@@ -39,7 +39,7 @@ export function SurveyQrCodes({
             <CardContent>
                 {links.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
-                        La empresa no tiene un dominio configurado.
+                        No hay enlaces para mostrar.
                     </p>
                 ) : (
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

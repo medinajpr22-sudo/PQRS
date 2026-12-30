@@ -80,6 +80,7 @@ export default function HelpDesk({ helpDeskUrl, company, portalUrl }: Props) {
 
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <PageHeader
+                    icon={LifeBuoy}
                     title="Mesa de ayuda"
                     description="Soporte de la plataforma de PQRSF."
                 />

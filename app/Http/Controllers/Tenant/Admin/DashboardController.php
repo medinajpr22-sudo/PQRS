@@ -17,7 +17,8 @@ use Inertia\Response;
  * Resumen del panel de la empresa.
  *
  * El administrador ve las cifras de todas las sedes; un agente, solo las de
- * las sedes que tiene asignadas.
+ * las sedes que tiene asignadas, y sin la gráfica mensual, las que requieren
+ * atención ni la tabla por sede.
  */
 class DashboardController extends Controller
 {
@@ -25,7 +26,8 @@ class DashboardController extends Controller
     {
         /** @var Tenant $tenant */
         $tenant = tenant();
-        $types = collect($tenant->resolvedFormSchema()['types'])->keyBy('key');
+        $schema = $tenant->resolvedFormSchema();
+        $types = collect($schema['types'])->keyBy('key');
         $user = $request->user();
 
         /** @return Builder<Pqrs> */
@@ -61,7 +63,7 @@ class DashboardController extends Controller
                 'on_time_rate' => $respondedCount > 0 ? round($onTime / $respondedCount * 100) : null,
                 'avg_response_days' => $avgSeconds !== null ? round($avgSeconds / 86400, 1) : null,
             ],
-            'monthlyTrend' => $monthlyTrend,
+            'monthlyTrend' => $user->isAdmin() ? $monthlyTrend : null,
             'byType' => $types->map(fn ($t) => [
                 'key' => $t['key'],
                 'label' => $t['label'],
@@ -72,15 +74,15 @@ class DashboardController extends Controller
                 'label' => $s->label(),
                 'total' => (int) ($byStatus[$s->value] ?? 0),
             ]),
-            'bySede' => self::bySede($user),
+            'bySede' => $user->isAdmin() ? self::bySede($user) : null,
             // Primero los reclamos de riesgo vital, luego por vencimiento.
-            'urgent' => $visible()->open()
-                ->with(['assignee:id,name', 'sede:id,name'])
+            'urgent' => ! $user->isAdmin() ? null : $visible()->open()
+                ->with(['assignee:id,name,role', 'sede:id,name'])
                 ->orderByRisk()
                 ->orderBy('due_at')
                 ->limit(6)
                 ->get()
-                ->map(fn (Pqrs $p) => PqrsController::listItem($p, $types)),
+                ->map(fn (Pqrs $p) => PqrsController::listItem($p, $types, $schema['assignee_label'])),
         ]);
     }
 
@@ -190,7 +192,7 @@ class DashboardController extends Controller
     }
 
     /**
-     * Promedio de segundos entre la radicación y la primera respuesta
+     * Promedio de segundos entre que se recibió y la primera respuesta
      * (columna «seconds»), según el motor de base de datos.
      *
      * @return literal-string
@@ -198,9 +200,9 @@ class DashboardController extends Controller
     private static function secondsToRespondSql(string $driver): string
     {
         return match ($driver) {
-            'pgsql' => 'avg(extract(epoch from (responded_at - created_at))) as seconds',
-            'mysql', 'mariadb' => 'avg(timestampdiff(second, created_at, responded_at)) as seconds',
-            default => 'avg((julianday(responded_at) - julianday(created_at)) * 86400) as seconds',
+            'pgsql' => 'avg(extract(epoch from (responded_at - coalesce(received_at, created_at)))) as seconds',
+            'mysql', 'mariadb' => 'avg(timestampdiff(second, coalesce(received_at, created_at), responded_at)) as seconds',
+            default => 'avg((julianday(responded_at) - julianday(coalesce(received_at, created_at))) * 86400) as seconds',
         };
     }
 }

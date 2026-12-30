@@ -56,11 +56,11 @@ class PqrsController extends Controller
 
             return [
                 'pqrs' => $filters->apply(Pqrs::query())
-                    ->with(['assignee:id,name', 'sede:id,name'])
+                    ->with(['assignee:id,name,role', 'sede:id,name'])
                     ->latest('id')
                     ->paginate(10)
                     ->withQueryString()
-                    ->through(fn (Pqrs $p) => TenantPqrsController::listItem($p, $types)),
+                    ->through(fn (Pqrs $p) => TenantPqrsController::listItem($p, $types, $schema['assignee_label'])),
                 'types' => $types->map(fn ($t) => ['value' => $t['key'], 'label' => $t['label']])->values(),
                 'sedes' => Sede::query()->orderBy('name')->get(['id', 'name'])
                     ->map(fn (Sede $s) => ['value' => (string) $s->id, 'label' => $s->name]),

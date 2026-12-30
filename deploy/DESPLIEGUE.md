@@ -1,4 +1,6 @@
-# Despliegue de Portal PQRS en producción
+# Despliegue de Portal PQRS sin Docker
+
+> Alternativa para servidores donde no se puede usar Docker. **La opción recomendada es [PRODUCCION.md](PRODUCCION.md).**
 
 La app queda en `/var/www/html/app-pqrs` y el servidor web sirve **solo** `/var/www/html/app-pqrs/public`.
 

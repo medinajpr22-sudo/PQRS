@@ -6,6 +6,8 @@ import InputError from '@/components/input-error';
 import { DynamicField, Required } from '@/components/portal/dynamic-field';
 import { NotARobot } from '@/components/portal/not-a-robot';
 import { PortalCard } from '@/components/portal/portal-card';
+import { SedePicker } from '@/components/portal/sede-picker';
+import type { PortalSede } from '@/components/portal/sede-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -28,7 +30,7 @@ type Props = {
     healthRegimes: Option[];
     attachmentRules: UploadRules;
     initialType: string | null;
-    sedes: { value: number; label: string }[];
+    sedes: PortalSede[];
     riskLevels: RiskLevelOption[];
     initialRisk: string | null;
     captcha: boolean;
@@ -253,34 +255,15 @@ export default function CreatePqrs({
                                 </fieldset>
                             )}
                             {sedes.length > 0 && (
-                                <div className="mt-5 grid gap-2 sm:max-w-sm">
-                                    <Label htmlFor="sede_id">
-                                        {t('form.sede.label')}
-                                    </Label>
-                                    <NativeSelect
-                                        id="sede_id"
+                                <div className="mt-5">
+                                    <SedePicker
                                         name="sede_id"
+                                        sedes={sedes}
+                                        label={t('form.sede.label')}
+                                        placeholder={t('form.sede.placeholder')}
+                                        error={errors.sede_id}
                                         required
-                                        defaultValue={
-                                            sedes.length === 1
-                                                ? String(sedes[0].value)
-                                                : ''
-                                        }
-                                        aria-invalid={!!errors.sede_id}
-                                    >
-                                        <option value="" disabled>
-                                            {t('form.sede.placeholder')}
-                                        </option>
-                                        {sedes.map((s) => (
-                                            <option
-                                                key={s.value}
-                                                value={s.value}
-                                            >
-                                                {s.label}
-                                            </option>
-                                        ))}
-                                    </NativeSelect>
-                                    <InputError message={errors.sede_id} />
+                                    />
                                 </div>
                             )}
                         </PortalCard>

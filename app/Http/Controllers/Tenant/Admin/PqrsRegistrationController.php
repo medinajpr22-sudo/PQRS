@@ -35,7 +35,7 @@ class PqrsRegistrationController extends Controller
         $sedes = $this->sedesFor($request->user());
 
         return Inertia::render('tenant/admin/pqrs/create', [
-            'sedes' => $sedes->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name])->values(),
+            'sedes' => $sedes->map(fn (Sede $s) => ['value' => $s->id, 'label' => $s->name, 'city' => $s->city])->values(),
             'channels' => PqrsChannel::internalOptions(),
             'classifications' => PqrsRegistrationRules::classifications($schema),
             'documentTypes' => PqrsFormRules::options(PqrsRegistrationRules::documentTypes()),
@@ -44,6 +44,8 @@ class PqrsRegistrationController extends Controller
             'healthData' => (bool) $schema['health_data'],
             'services' => $schema['services'],
             'catalogs' => $schema['catalogs'],
+            // Atributo de la calidad que le corresponde a cada motivo de reclamo.
+            'qualityByReason' => (object) PqrsRegistrationRules::qualityByReason($schema['catalogs']),
             'attachmentRules' => UploadLimits::forFrontend(),
             'maxFiles' => PqrsRegistrationRules::MAX_FILES,
         ]);
@@ -56,7 +58,7 @@ class PqrsRegistrationController extends Controller
         $schema = $tenant->resolvedFormSchema();
         $sedeIds = $this->sedesFor($request->user())->pluck('id')->map(fn ($id) => (int) $id)->all();
 
-        $request->merge(PqrsRegistrationRules::normalize($request->all()));
+        $request->merge(PqrsRegistrationRules::normalize($request->all(), $schema));
 
         $data = $request->validate(
             PqrsRegistrationRules::rules($schema, $sedeIds, $sedeIds !== []),
@@ -69,14 +71,12 @@ class PqrsRegistrationController extends Controller
 
         $pqrs = $service->register($tenant, $request->user(), $data, array_values($request->file('attachments', [])));
 
-        Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => $pqrs->status->isOpen()
-                ? "PQRSF {$pqrs->radicado} registrada."
-                : "PQRSF {$pqrs->radicado} registrada y terminada con la respuesta indicada.",
-        ]);
+        // El asistente muestra el radicado y deja registrar otra enseguida.
+        // Y dice si salió un correo: sin correo del peticionario no se envía nada.
+        Inertia::flash('registered', $pqrs->radicado);
+        Inertia::flash('registeredEmail', $pqrs->requester_email);
 
-        return to_route('tenant.admin.pqrs.show', $pqrs);
+        return to_route('tenant.admin.pqrs.create');
     }
 
     /**
@@ -87,7 +87,7 @@ class PqrsRegistrationController extends Controller
      */
     protected function sedesFor(User $user): Collection
     {
-        $sedes = Sede::active()->orderBy('name')->get(['id', 'name']);
+        $sedes = Sede::active()->orderBy('name')->get(['id', 'name', 'city']);
 
         if ($user->isAdmin()) {
             return $sedes;

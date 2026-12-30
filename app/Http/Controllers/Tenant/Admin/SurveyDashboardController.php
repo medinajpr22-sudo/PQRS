@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Tenant;
 use App\Services\SurveyExport;
 use App\Services\SurveyForm;
+use App\Services\SurveySettings;
 use App\Services\SurveyStats;
+use App\Support\SurveyDefaults;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -16,7 +18,8 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
- * Tablero de la encuesta de satisfacción (administrador de la empresa).
+ * Tablero de la encuesta de satisfacción. El administrador de la empresa ve
+ * todas las sedes; un agente, solo los resultados y el QR de las suyas.
  */
 class SurveyDashboardController extends Controller
 {
@@ -26,19 +29,30 @@ class SurveyDashboardController extends Controller
         $tenant = tenant();
         $stats = SurveyStats::fromRequest($request);
         $survey = $tenant->resolvedSurvey();
+        $experience = collect($survey['questions'])->firstWhere('key', 'experience') ?? [];
 
         return Inertia::render('tenant/admin/surveys/index', [
             'filters' => $stats->filtersArray(),
             'options' => [
-                'sedes' => SurveyForm::sedeOptions()->map(fn (array $s) => ['value' => (string) $s['value'], 'label' => $s['label']])->all(),
-                ...SurveyStats::filterOptions(),
+                'sedes' => SurveyForm::sedeOptions()
+                    ->filter(fn (array $s) => $stats->sedeIds === null || in_array($s['value'], $stats->sedeIds, true))
+                    ->values()
+                    ->map(fn (array $s) => ['value' => (string) $s['value'], 'label' => $s['label']])->all(),
+                ...$stats->filterOptions(),
             ],
             'kpis' => $stats->kpis(),
-            'distribution' => $stats->experienceDistribution(),
+            // Con escala con textos, cada nivel trae su texto («Muy buena»…).
+            'distribution' => $stats->experienceDistribution(SurveyDefaults::scale($experience)),
+            // Respuestas por opción de las demás preguntas base con textos.
+            'scales' => $stats->builtinScales($survey['questions']),
             'ranking' => $stats->sedeRanking(),
             'observations' => $stats->observations(),
             'custom' => $stats->customQuestions($survey['questions']),
             'enabled' => $survey['enabled'],
+            'title' => $survey['title'],
+            'canManage' => $request->user()->isAdmin(),
+            // El agente no entra a «Preguntas y QR»: aquí tiene el de sus sedes.
+            'links' => $stats->sedeIds === null ? [] : SurveySettings::links($request->getSchemeAndHttpHost(), $stats->sedeIds),
             'publicUrl' => route('tenant.survey.show'),
         ]);
     }

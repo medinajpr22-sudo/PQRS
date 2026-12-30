@@ -23,7 +23,7 @@ export function PanelMascot() {
             height={40}
             decoding="async"
             onError={() => setFailed(true)}
-            className="size-10 shrink-0 object-contain select-none motion-reduce:hidden"
+            className="hidden size-10 shrink-0 sm:block object-contain select-none dark:rounded-full motion-reduce:hidden"
         />
     );
 }

@@ -6,6 +6,7 @@ use App\Enums\PqrsChannel;
 use App\Enums\PqrsType;
 use App\Enums\RiskLevel;
 use App\Rules\DocumentNumber;
+use App\Support\Sla;
 use App\Support\UploadLimits;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -17,9 +18,12 @@ use Illuminate\Validation\Rule;
  *   1. Ubicación y recepción: sede, canal, fecha y hora de recibido.
  *   2. Peticionario: con nombre o anónimo.
  *   3. Usuario / paciente afectado (empresas de salud).
- *   4. Clasificación: tipo (y nivel de riesgo), resumen, área, motivo y
- *      atributo de la calidad según el tipo.
- *   5. Gestión: acción tomada y fecha real de respuesta (opcional).
+ *   4. Clasificación: tipo (y nivel de riesgo), resumen, área y motivo de
+ *      la queja, o motivo y atributo de la calidad del reclamo. El atributo
+ *      solo aplica a los reclamos y se precarga con el grupo de su motivo
+ *      (ver qualityAttributeFor).
+ *   5. Gestión: el caso queda abierto para gestionarlo después, o se cierra
+ *      con la acción tomada y la fecha real de respuesta (close_now).
  */
 class PqrsRegistrationRules
 {
@@ -61,7 +65,7 @@ class PqrsRegistrationRules
      * vital» (como en el formato FO-127): valor «reclamo:vital».
      *
      * @param  array<string, mixed>  $schema
-     * @return list<array{value: string, label: string, type: string, risk: string|null, portal: bool}>
+     * @return list<array{value: string, label: string, type: string, type_label: string, risk: string|null, risk_label: string|null, portal: bool, sla: string}>
      */
     public static function classifications(array $schema): array
     {
@@ -69,13 +73,16 @@ class PqrsRegistrationRules
 
         foreach ($schema['types'] as $type) {
             if ($type['key'] === PqrsType::Reclamo->value && ! empty($schema['risk_levels'])) {
-                foreach ([RiskLevel::Simple, RiskLevel::Priorizado, RiskLevel::Vital] as $risk) {
+                foreach (RiskLevel::cases() as $risk) {
                     $options[] = [
                         'value' => "{$type['key']}:{$risk->value}",
                         'label' => "{$type['label']} · {$risk->label()}",
                         'type' => $type['key'],
+                        'type_label' => $type['label'],
                         'risk' => $risk->value,
+                        'risk_label' => $risk->label(),
                         'portal' => (bool) $type['enabled'],
+                        'sla' => Sla::label(Sla::for($schema, $type['key'], $risk)),
                     ];
                 }
 
@@ -86,8 +93,11 @@ class PqrsRegistrationRules
                 'value' => $type['key'],
                 'label' => $type['label'],
                 'type' => $type['key'],
+                'type_label' => $type['label'],
                 'risk' => null,
+                'risk_label' => null,
                 'portal' => (bool) $type['enabled'],
+                'sla' => Sla::label(Sla::for($schema, $type['key'])),
             ];
         }
 
@@ -95,19 +105,34 @@ class PqrsRegistrationRules
     }
 
     /**
-     * Prepara los datos: separa la clasificación en tipo y nivel de riesgo y
-     * limpia documentos y nombres (como en el portal).
+     * «reclamo:vital» → ['reclamo', 'vital']; «queja» → ['queja', null].
+     *
+     * @return array{0: string, 1: string|null}
+     */
+    public static function splitClassification(mixed $classification): array
+    {
+        $classification = is_string($classification) ? trim($classification) : '';
+
+        return [
+            Str::before($classification, ':'),
+            str_contains($classification, ':') ? Str::after($classification, ':') : null,
+        ];
+    }
+
+    /**
+     * Prepara los datos: separa la clasificación en tipo y nivel de riesgo,
+     * limpia documentos y nombres (como en el portal) y, en los reclamos,
+     * precarga el atributo de la calidad según el motivo.
      *
      * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>|null  $schema  Formulario resuelto de la empresa
      * @return array<string, mixed>
      */
-    public static function normalize(array $input): array
+    public static function normalize(array $input, ?array $schema = null): array
     {
         $clean = PqrsFormRules::normalize($input);
-        $classification = is_string($input['classification'] ?? null) ? $input['classification'] : '';
 
-        $clean['type'] = Str::before($classification, ':');
-        $clean['risk_level'] = str_contains($classification, ':') ? Str::after($classification, ':') : null;
+        [$clean['type'], $clean['risk_level']] = self::splitClassification($input['classification'] ?? null);
 
         foreach (['action_taken', 'description'] as $key) {
             if (is_string($input[$key] ?? null)) {
@@ -115,7 +140,68 @@ class PqrsRegistrationRules
             }
         }
 
+        if ($schema !== null && $clean['type'] === PqrsType::Reclamo->value) {
+            $derived = self::qualityAttributeFor($schema['catalogs'] ?? [], $input['claim_reason'] ?? null);
+
+            if ($derived !== null) {
+                $clean['quality_attribute'] = $derived;
+            }
+        }
+
         return $clean;
+    }
+
+    /**
+     * Atributo de la calidad de un motivo de reclamo: el grupo del motivo,
+     * si ese grupo es uno de los atributos de la empresa (p. ej. «Demora en
+     * la atención» está en el grupo «Oportunidad»). Null si el motivo no
+     * está en un grupo con nombre de atributo: entonces se elige a mano.
+     *
+     * @param  array<string, mixed>  $catalogs  form_schema.catalogs
+     */
+    public static function qualityAttributeFor(array $catalogs, mixed $claimReason): ?string
+    {
+        if (! is_string($claimReason) || trim($claimReason) === '') {
+            return null;
+        }
+
+        $group = collect($catalogs['claim_reasons'] ?? [])
+            ->first(fn ($g) => is_array($g) && in_array(trim($claimReason), (array) ($g['items'] ?? []), true))['group'] ?? null;
+
+        if (! is_string($group)) {
+            return null;
+        }
+
+        $key = fn (string $text) => Str::lower(Str::ascii(trim($text)));
+
+        foreach ((array) ($catalogs['quality_attributes'] ?? []) as $attribute) {
+            if (is_string($attribute) && $key($attribute) === $key($group)) {
+                return $attribute;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Motivo de reclamo → atributo de la calidad, para precargarlo en pantalla.
+     *
+     * @param  array<string, mixed>  $catalogs  form_schema.catalogs
+     * @return array<string, string>
+     */
+    public static function qualityByReason(array $catalogs): array
+    {
+        $map = [];
+
+        foreach ((array) ($catalogs['claim_reasons'] ?? []) as $group) {
+            foreach ((array) ($group['items'] ?? []) as $item) {
+                if (is_string($item) && ($attribute = self::qualityAttributeFor($catalogs, $item)) !== null) {
+                    $map[$item] = $attribute;
+                }
+            }
+        }
+
+        return $map;
     }
 
     /**
@@ -152,12 +238,16 @@ class PqrsRegistrationRules
                 : ['prohibited'],
             'description' => ['required', 'string', 'min:10', 'max:5000'],
             'complaint_area' => [$isQueja, ...self::catalogRule($catalogs['complaint_areas'])],
-            'quality_attribute' => ['exclude_unless:type,'.PqrsType::Queja->value.','.PqrsType::Reclamo->value, ...self::catalogRule($catalogs['quality_attributes'])],
+            // Solo los reclamos llevan atributo de la calidad (precargado por el motivo).
+            'quality_attribute' => [$isReclamo, ...self::catalogRule($catalogs['quality_attributes'])],
 
-            // Bloque 5: gestión. La fecha sin acción no tiene sentido; la acción
-            // sin fecha queda como gestión pendiente (nota interna, sigue abierta).
-            'action_taken' => ['nullable', 'string', 'min:5', 'max:5000', 'required_with:response_at'],
-            'response_at' => ['nullable', 'date', 'before_or_equal:now', 'after_or_equal:received_at'],
+            // Bloque 5: gestión. close_now = cerrar ya con la respuesta que se
+            // le dio (acción y fecha obligatorias). Sin cerrar, la fecha se
+            // ignora y la acción queda como gestión inicial (nota interna): el
+            // caso sigue abierto para gestionarlo y cerrarlo después.
+            'close_now' => ['nullable', 'boolean'],
+            'action_taken' => ['nullable', 'string', 'min:5', 'max:5000', 'required_with:response_at', 'required_if_accepted:close_now'],
+            'response_at' => ['exclude_if:close_now,0,false', 'nullable', 'required_if_accepted:close_now', 'date', 'before_or_equal:now', 'after_or_equal:received_at'],
 
             ...UploadLimits::rules('attachments', self::MAX_FILES),
         ];
@@ -232,6 +322,7 @@ class PqrsRegistrationRules
             'complaint_reason' => 'motivo de la queja',
             'claim_reason' => 'motivo del reclamo',
             'quality_attribute' => 'atributo de la calidad',
+            'close_now' => 'estado del caso',
             'action_taken' => 'acción tomada',
             'response_at' => 'fecha de respuesta al usuario',
             'attachments.*' => 'archivo adjunto',
@@ -249,6 +340,8 @@ class PqrsRegistrationRules
             'response_at.before_or_equal' => 'La fecha de respuesta no puede ser futura.',
             'response_at.after_or_equal' => 'La fecha de respuesta no puede ser anterior a la de recibido.',
             'action_taken.required_with' => 'Escribe la acción tomada: hay una fecha de respuesta sin gestión.',
+            'action_taken.required_if_accepted' => 'Para cerrar el caso escribe la acción tomada (la respuesta que se le dio al usuario).',
+            'response_at.required_if_accepted' => 'Para cerrar el caso indica la fecha en que se le respondió al usuario.',
             ...PqrsFormRules::emailMessages(),
         ];
     }

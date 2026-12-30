@@ -14,6 +14,8 @@ export type User = {
 
 export type Auth = {
     user: User;
+    /** Panel de una empresa: puede registrar PQRSF (buzón, correo, escrito). */
+    can_register_pqrs?: boolean;
 };
 
 export type Passkey = {

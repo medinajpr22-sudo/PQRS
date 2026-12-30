@@ -24,6 +24,7 @@ export default function TenantAuthLayout({
             <PanelColors
                 color={tenant.theme.panel_color}
                 accent={tenant.theme.panel_accent}
+                highlight={tenant.theme.panel_highlight}
             />
             <PanelAuthShell
                 heading={tenant.name}

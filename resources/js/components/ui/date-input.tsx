@@ -65,9 +65,9 @@ function locale(): string {
 
 function texts() {
   const lang = locale()
-  if (lang.startsWith("en")) return { pick: "Choose a date", pickMonth: "Choose a month", today: "Today", thisMonth: "This month", clear: "Clear", done: "Done", time: "Time" }
-  if (lang.startsWith("pt")) return { pick: "Escolha uma data", pickMonth: "Escolha um mês", today: "Hoje", thisMonth: "Este mês", clear: "Limpar", done: "Pronto", time: "Hora" }
-  return { pick: "Elegir fecha", pickMonth: "Elegir mes", today: "Hoy", thisMonth: "Este mes", clear: "Borrar", done: "Listo", time: "Hora" }
+  if (lang.startsWith("en")) return { pick: "Choose a date", pickMonth: "Choose a month", today: "Today", now: "Now", thisMonth: "This month", clear: "Clear", done: "Done", time: "Time" }
+  if (lang.startsWith("pt")) return { pick: "Escolha uma data", pickMonth: "Escolha um mês", today: "Hoje", now: "Agora", thisMonth: "Este mês", clear: "Limpar", done: "Pronto", time: "Hora" }
+  return { pick: "Elegir fecha", pickMonth: "Elegir mes", today: "Hoy", now: "Ahora", thisMonth: "Este mes", clear: "Borrar", done: "Listo", time: "Hora" }
 }
 
 function monthName(m: number, style: "long" | "short" = "long"): string {
@@ -239,7 +239,25 @@ export function DateInput({
 
   return (
     <div ref={wrapperRef} className={cn("relative", !hasWidth && "w-full", layout.join(" "))}>
-      {name && <input type="hidden" name={name} value={current} form={form} />}
+      {name &&
+        (required ? (
+          // Los campos ocultos no se validan: este sí, y el aviso «Completa
+          // este campo» sale debajo del selector.
+          <input
+            name={name}
+            value={current}
+            form={form}
+            required
+            disabled={disabled}
+            onChange={() => {}}
+            onFocus={() => buttonRef.current?.focus()}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-px w-full opacity-0"
+          />
+        ) : (
+          <input type="hidden" name={name} value={current} form={form} />
+        ))}
       <button
         ref={buttonRef}
         id={id}
@@ -439,7 +457,7 @@ export function DateInput({
               onClick={goToday}
               className="text-primary hover:bg-accent rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors"
             >
-              {type === "month" ? t.thisMonth : t.today}
+              {type === "month" ? t.thisMonth : type === "date" ? t.today : t.now}
             </button>
             <div className="flex gap-1">
               {!required && current !== "" && (

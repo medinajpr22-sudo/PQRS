@@ -14,6 +14,7 @@ import {
     TextCursorInput,
     Trash2,
 } from 'lucide-react';
+import { useState } from 'react';
 import TenantFormController from '@/actions/App/Http/Controllers/Central/TenantFormController';
 import InputError from '@/components/input-error';
 import {
@@ -98,6 +99,8 @@ export function FormBuilder({
 }) {
     const form = useForm<FormSchema>(schema);
     const { data, setData, errors } = form;
+    // Se hace una vez: no queda marcado para el próximo guardado.
+    const [recalculateOpen, setRecalculateOpen] = useState(false);
     const err = errors as Record<string, string | undefined>;
     const servicesError = Object.entries(err).find(([k]) =>
         k.startsWith('services'),
@@ -147,8 +150,13 @@ export function FormBuilder({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        form.transform((values) => ({
+            ...values,
+            recalculate_open: recalculateOpen,
+        }));
         form.put(TenantFormController.update.url(tenantId), {
             preserveScroll: true,
+            onSuccess: () => setRecalculateOpen(false),
         });
     };
 
@@ -396,6 +404,24 @@ export function FormBuilder({
                             radicados que ya existen no cambian.
                         </p>
                         <InputError message={err.radicado_format} />
+                        <Label htmlFor="assignee_label" className="mt-4">
+                            Cargo del responsable
+                        </Label>
+                        <Input
+                            id="assignee_label"
+                            value={data.assignee_label ?? ''}
+                            maxLength={40}
+                            placeholder="Dirección"
+                            onChange={(e) =>
+                                setData('assignee_label', e.target.value)
+                            }
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            Las solicitudes muestran «Dirección · Sede Bello»
+                            como responsable. Déjalo vacío para mostrar el
+                            nombre del usuario.
+                        </p>
+                        <InputError message={err.assignee_label} />
                     </div>
                     <div
                         className={cn(
@@ -445,6 +471,20 @@ export function FormBuilder({
                                 : 'Activa «Reclamos por nivel de riesgo» para usarlos.'}
                         </p>
                     </div>
+                    <div className="grid gap-1.5 md:col-span-2">
+                        <Toggle
+                            id="recalculate_open"
+                            label="Al guardar, recalcular el vencimiento de las PQRSF abiertas"
+                            checked={recalculateOpen}
+                            onChange={setRecalculateOpen}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            Los plazos nuevos aplican a las PQRSF que lleguen
+                            desde ahora. Con esta casilla también cambian las
+                            abiertas, contando desde la fecha de recibido, y
+                            cada una queda con una nota interna del cambio.
+                        </p>
+                    </div>
                 </CardContent>
             </Card>
 
@@ -455,8 +495,8 @@ export function FormBuilder({
                         <CardDescription>
                             Listas para clasificar las PQRSF: áreas y motivos
                             de queja, motivos de reclamo, atributos de calidad
-                            y EPS. El administrador de la empresa también las
-                            puede editar desde su panel.
+                            y EPS. Solo los super administradores las pueden
+                            ver y editar.
                         </CardDescription>
                     </div>
                     {template && (

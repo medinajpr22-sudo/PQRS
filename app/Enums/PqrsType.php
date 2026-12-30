@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Sla;
+
 /**
  * Tipos de solicitud soportados. Cada empresa decide cuáles habilita,
  * cómo se llaman en su portal y su tiempo de respuesta (ver App\Support\Sla).
@@ -53,14 +55,22 @@ enum PqrsType: string
     }
 
     /**
-     * Plazo por defecto en días hábiles (Ley 1755 de 2015). La tutela usa el
-     * término habitual del formato FO-127; cada empresa lo puede ajustar.
+     * Plazo por defecto (matriz de tiempos de respuesta de la configuración
+     * maestra PQRS-F): derecho de petición 15 días hábiles, petición 10,
+     * queja, sugerencia y felicitación 5, y reclamo 72 horas (el de riesgo
+     * simple; con niveles de riesgo cada nivel tiene el suyo, ver
+     * Sla::defaultRiskSla). La tutela usa el término del formato FO-127.
+     *
+     * @return array{value: int, unit: string}
      */
-    public function defaultSlaDays(): int
+    public function defaultSla(): array
     {
         return match ($this) {
-            self::Tutela => 10,
-            default => 15,
+            self::DerechoPeticion => ['value' => 15, 'unit' => Sla::BUSINESS_DAYS],
+            self::Peticion, self::Tutela => ['value' => 10, 'unit' => Sla::BUSINESS_DAYS],
+            self::Queja, self::Sugerencia, self::Felicitacion => ['value' => 5, 'unit' => Sla::BUSINESS_DAYS],
+            self::Reclamo => ['value' => 72, 'unit' => Sla::HOURS],
+            self::Denuncia => ['value' => 15, 'unit' => Sla::BUSINESS_DAYS],
         };
     }
 
@@ -74,10 +84,40 @@ enum PqrsType: string
     }
 
     /**
+     * Tipos retirados: ya no se ofrecen en ningún formulario ni en la
+     * configuración de las empresas. El caso sigue existiendo solo para
+     * mostrar e informar las solicitudes antiguas que lo tengan.
+     */
+    public function isRetired(): bool
+    {
+        return $this === self::Denuncia;
+    }
+
+    /**
+     * Tipos vigentes, en su orden.
+     *
+     * @return list<self>
+     */
+    public static function active(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $t) => ! $t->isRetired()));
+    }
+
+    /**
      * @return list<string>
      */
     public static function values(): array
     {
         return array_map(fn (self $t) => $t->value, self::cases());
+    }
+
+    /**
+     * Valores de los tipos vigentes (los que se pueden configurar y radicar).
+     *
+     * @return list<string>
+     */
+    public static function activeValues(): array
+    {
+        return array_map(fn (self $t) => $t->value, self::active());
     }
 }
